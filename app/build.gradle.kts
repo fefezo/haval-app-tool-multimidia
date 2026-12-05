@@ -50,9 +50,8 @@ android {
         // NÃO mudar o versionCode: é 99 em todas as releases desde a v2.0, e é
         // isso que faz o rollback ser uma reinstalação de mesmo versionCode,
         // que o Android aceita sem `-d`.
-        // v2.14: temperaturas gravadas com ponto decimal (a central rejeitava "22,5")
-        // e secagem ao desligar termina com o perfil do modo padrao e ar externo.
-        versionName = "2.14"
+        // v2.15: mapa central do CarPlay/Waze e 32 testemunhos do carro no cluster.
+        versionName = "2.15"
 
         buildConfigField("String", "BUILD_DATE", "\"$buildDate\"")
         buildConfigField("String", "BUILD_COMMIT", "\"$buildCommit\"")
