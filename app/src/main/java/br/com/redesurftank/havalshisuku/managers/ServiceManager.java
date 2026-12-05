@@ -128,6 +128,60 @@ public class ServiceManager {
             // a aba "Tanques" mostrar a autonomia informada no abastecimento.
             CarConstants.CAR_BASIC_REMAIN_FUEL_PERCENTAGE,
             CarConstants.CAR_BASIC_REMAIN_ODOMETER,
+            // Alertas do cluster: estados de luzes, portas, cinto, pneus e os
+            // testemunhos que o próprio cluster publica em car.ipk_light.*.
+            CarConstants.CAR_BASIC_LEFT_TURN_LIGHT_STATUS,
+            CarConstants.CAR_BASIC_RIGHT_TURN_LIGHT_STATUS,
+            CarConstants.CAR_BASIC_LEFT_TURN_INDICATOR_LIGHT_STATUS,
+            CarConstants.CAR_BASIC_RIGHT_TURN_INDICATOR_LIGHT_STATUS,
+            CarConstants.CAR_BASIC_HIGH_BEAM_LIGHT_STATUS,
+            CarConstants.CAR_BASIC_LOW_BEAM_LIGHT_STATUS,
+            CarConstants.CAR_BASIC_LOW_LIGHT_STATUS,
+            CarConstants.CAR_BASIC_FRONT_FOG_LIGHT_STATUS,
+            CarConstants.CAR_BASIC_REAR_FOG_LIGHT_STATUS,
+            CarConstants.CAR_BASIC_SEAT_BELT_WARNING,
+            CarConstants.CAR_BASIC_TIREPRESS_WARNING,
+            CarConstants.CAR_BASIC_TPMS_WARNING,
+            CarConstants.CAR_BASIC_COOLANT_TEMP_WARNING,
+            CarConstants.CAR_BASIC_ENGINE_OIL_LOW_PRESSURE_WARNING,
+            CarConstants.CAR_BASIC_OIL_LOW_WARNING,
+            CarConstants.CAR_BASIC_BATTERY_VOLTAGE,
+            CarConstants.CAR_BASIC_HAND_BRAKE_STATUS,
+            CarConstants.CAR_BASIC_EPB_STATE,
+            CarConstants.CAR_BASIC_FATIGUE_WARNING,
+            CarConstants.CAR_IPK_LIGHT_ABS_INDICATOR,
+            CarConstants.CAR_IPK_LIGHT_AIRBAG,
+            CarConstants.CAR_IPK_LIGHT_BATTERY_CHARGE_INDICATOR,
+            CarConstants.CAR_IPK_LIGHT_CHARGE_SYSTEM_INDICATOR,
+            CarConstants.CAR_IPK_LIGHT_BRAKING_SYSTEM_INDICATOR,
+            CarConstants.CAR_IPK_LIGHT_BSD_INDICATOR,
+            CarConstants.CAR_IPK_LIGHT_CCO_INDICATOR,
+            CarConstants.CAR_IPK_LIGHT_DOOR_WARNING,
+            CarConstants.CAR_IPK_LIGHT_ENGINE_MALFUNCTION,
+            CarConstants.CAR_IPK_LIGHT_ENGINE_OIL_LOW_PRESSURE_WARNING,
+            CarConstants.CAR_IPK_LIGHT_ENGINE_WATER_TEMP_HIGH,
+            CarConstants.CAR_IPK_LIGHT_EPARK_INDICATOR,
+            CarConstants.CAR_IPK_LIGHT_EPS_ALERT,
+            CarConstants.CAR_IPK_LIGHT_EPS_OFF,
+            CarConstants.CAR_IPK_LIGHT_ESP_INDICATOR,
+            CarConstants.CAR_IPK_LIGHT_FCW_INDICATOR,
+            CarConstants.CAR_IPK_LIGHT_FUEL_LOW,
+            CarConstants.CAR_IPK_LIGHT_HYBRID_POWER_SYSTEM,
+            CarConstants.CAR_IPK_LIGHT_LDW_INDICATOR,
+            CarConstants.CAR_IPK_LIGHT_LKA_INDICATOR,
+            CarConstants.CAR_IPK_LIGHT_MOTOR_MALFUNCTION,
+            CarConstants.CAR_IPK_LIGHT_POWER_BATTERY_ALARM_INDICATOR,
+            CarConstants.CAR_IPK_LIGHT_POWER_BATTERY_LOW,
+            CarConstants.CAR_IPK_LIGHT_REDUCE_POWER_INDICATOR,
+            CarConstants.CAR_IPK_LIGHT_SEAT_BELT_WARNING_INDICATOR,
+            CarConstants.CAR_IPK_LIGHT_SOUND_PROMPT_SYSTEM,
+            CarConstants.CAR_IPK_LIGHT_TPMS_WARNING,
+            CarConstants.CAR_IPK_LIGHT_VCU_READY_STATE,
+            CarConstants.CAR_IPK_INFO_FCW_WARNING,
+            CarConstants.CAR_IPK_INFO_BSD_LCA_WARNING_REQLEFT,
+            CarConstants.CAR_IPK_INFO_BSD_LCA_WARNING_REQRIGHT,
+            CarConstants.CAR_DMS_FEEDBACK_FATIGUE_DRIVING_STATE,
+            CarConstants.CAR_DMS_FEEDBACK_DISTRACTED_STATE,
     };
 
     private static final CarConstants[] KEYS_TO_SAVE = {
@@ -751,6 +805,10 @@ public class ServiceManager {
                     updateData(CarConstants.CAR_CONFIGURE_PEDAL_CONTROL_ENABLE.getValue(), onePedal ? "1" : "0");
                     Log.w(TAG, "One Pedal Driving state changed to: " + onePedal);
                 }
+                break;
+            case TOGGLE_CLUSTER_MIRROR:
+                ClusterMirrorManager.toggleFromBackground();
+                Log.w(TAG, "Cluster mirror toggled by steering wheel button " + button);
                 break;
             case OPEN_APP:
                 var packageName = sharedPreferences.getString(button == 1 ? SharedPreferencesKeys.STEERING_WHEEL_OPEN_APP_PACKAGE_BUTTON_1.getKey() : SharedPreferencesKeys.STEERING_WHEEL_OPEN_APP_PACKAGE_BUTTON_2.getKey(), "");
@@ -3063,7 +3121,11 @@ public class ServiceManager {
     }
 
     public void ensureSystemApps() {
-        if (sharedPreferences.getBoolean(SharedPreferencesKeys.ENABLE_INSTRUMENT_PROJECTOR.getKey(), false) && sharedPreferences.getBoolean(SharedPreferencesKeys.ENABLE_INSTRUMENT_CUSTOM_MEDIA_INTEGRATION.getKey(), false)) {
+        boolean projectorEnabled = sharedPreferences.getBoolean(SharedPreferencesKeys.ENABLE_INSTRUMENT_PROJECTOR.getKey(), false);
+        boolean customMediaEnabled = sharedPreferences.getBoolean(SharedPreferencesKeys.ENABLE_INSTRUMENT_CUSTOM_MEDIA_INTEGRATION.getKey(), false);
+        boolean clusterMirrorEnabled = sharedPreferences.getBoolean(SharedPreferencesKeys.ENABLE_CLUSTER_MIRROR.getKey(), false);
+        boolean clusterAlertsEnabled = sharedPreferences.getBoolean(SharedPreferencesKeys.ENABLE_CLUSTER_ALERTS.getKey(), false);
+        if (projectorEnabled && (customMediaEnabled || clusterMirrorEnabled || clusterAlertsEnabled)) {
             disableSystemApp("com.beantechs.multidisplay");
         } else {
             enableSystemApp("com.beantechs.multidisplay");

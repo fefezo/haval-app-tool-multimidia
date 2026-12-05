@@ -34,6 +34,8 @@
 | Feature | Tipo | Descrição |
 |---------|------|-----------|
 | Habilitar menu customizado no cluster | Toggle | Exibe um menu customizado no cluster controlado pelas teclas de navegação do volante (UP/DOWN/ENTER/BACK) |
+| Espelhar navegação no cluster | Toggle + captura | Captura a tela principal (CarPlay/Waze) via `MediaProjection`. Com os alertas ligados, o mapa fica no retângulo central (1060×596) e os instrumentos nativos continuam visíveis; sem alertas, ocupa a tela toda. Requer autorizar a captura a cada boot. Pode ser ligado/desligado pela ação do volante. |
+| Alertas do carro no cluster | Toggle + teste | Desenha 32 testemunhos em 5 zonas ao redor do mapa central: luzes/setas no topo esquerdo, ADAS no topo centro, status no topo direito, críticos na coluna esquerda e sistemas na direita. Os estados vêm de `car.ipk_light.*` e `car.basic.*`. O botão “Testar todos por 3 s” acende todos para validar as posições. Testemunhos sem sinal no HEV ficam apagados. |
 
 No widget de A/C do cluster, os controles que mudam com as teclas UP/DOWN do volante
 mostram a direção da mudança:
@@ -70,6 +72,7 @@ mostram a direção da mudança:
 | Abrir aplicativo | Abre um app configurado pelo package name |
 | Alternar câmera AVM | Liga/desliga o modo de desabilitar câmera quando parado |
 | Abrir câmera uma vez | Abre/fecha a câmera AVM sem a lógica de auto-desligar |
+| Alternar espelhamento no cluster | Liga/desliga a visibilidade do espelhamento da tela principal no cluster (pede a autorização de captura na primeira vez da sessão) |
 
 ### Brilho
 

@@ -1,7 +1,9 @@
 package br.com.redesurftank.havalshisuku
 
+import android.app.Activity
 import android.app.DatePickerDialog
 import android.app.TimePickerDialog
+import android.media.projection.MediaProjectionManager
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.ComponentName
@@ -137,11 +139,13 @@ import androidx.core.content.edit
 import br.com.redesurftank.App
 import br.com.redesurftank.havalshisuku.listeners.IDataChanged
 import br.com.redesurftank.havalshisuku.managers.AutoBrightnessManager
+import br.com.redesurftank.havalshisuku.managers.ClusterMirrorManager
 import br.com.redesurftank.havalshisuku.managers.ServiceManager
 import br.com.redesurftank.havalshisuku.managers.TankLog
 import br.com.redesurftank.havalshisuku.managers.TripLog
 import br.com.redesurftank.havalshisuku.models.AppInfo
 import br.com.redesurftank.havalshisuku.models.CarConstants
+import br.com.redesurftank.havalshisuku.models.ServiceManagerEventType
 import br.com.redesurftank.havalshisuku.models.SharedPreferencesKeys
 import br.com.redesurftank.havalshisuku.models.SteeringWheelCustomActionType
 import br.com.redesurftank.havalshisuku.ui.components.AppColors
@@ -1664,6 +1668,36 @@ fun TelasTab() {
     var nextKmText by remember { mutableStateOf(prefs.getInt(SharedPreferencesKeys.INSTRUMENT_REVISION_KM.key, 12000).toString()) }
     var nextDateMillis by remember { mutableLongStateOf(prefs.getLong(SharedPreferencesKeys.INSTRUMENT_REVISION_NEXT_DATE.key, 0L)) }
     var showDatePicker by remember { mutableStateOf(false) }
+    var enableMirror by remember { mutableStateOf(prefs.getBoolean(SharedPreferencesKeys.ENABLE_CLUSTER_MIRROR.key, false)) }
+    var enableAlerts by remember { mutableStateOf(prefs.getBoolean(SharedPreferencesKeys.ENABLE_CLUSTER_ALERTS.key, false)) }
+    var mirrorActive by remember { mutableStateOf(ClusterMirrorManager.isActive) }
+    val projectionManager = remember {
+        context.getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+    }
+    val captureLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK && result.data != null) {
+            ClusterMirrorManager.onProjectionResult(result.resultCode, result.data!!)
+        } else {
+            Log.w("TelasTab", "Captura de tela não autorizada")
+            enableMirror = false
+            ClusterMirrorManager.onProjectionResult(result.resultCode, result.data)
+        }
+    }
+    LaunchedEffect(Unit) {
+        while (true) {
+            mirrorActive = ClusterMirrorManager.isActive
+            // Mantém o switch sincronizado quando a ação do volante liga/desliga
+            // o espelhamento com a aba Telas já aberta.
+            val prefEnabled = prefs.getBoolean(
+                SharedPreferencesKeys.ENABLE_CLUSTER_MIRROR.key,
+                false
+            )
+            if (enableMirror != prefEnabled) enableMirror = prefEnabled
+            delay(1000)
+        }
+    }
     val dateFormatter = SimpleDateFormat("dd/MM/yyyy", Locale.getDefault())
 
     val formattedNextDate = if (nextDateMillis > 0) dateFormatter.format(nextDateMillis) else "Não definido"
@@ -1681,6 +1715,11 @@ fun TelasTab() {
                     prefs.edit { putBoolean(SharedPreferencesKeys.ENABLE_INSTRUMENT_REVISION_WARNING.key, false) }
                     enableCustomIntegration = false
                     prefs.edit { putBoolean(SharedPreferencesKeys.ENABLE_INSTRUMENT_CUSTOM_MEDIA_INTEGRATION.key, false) }
+                    enableMirror = false
+                    prefs.edit { putBoolean(SharedPreferencesKeys.ENABLE_CLUSTER_MIRROR.key, false) }
+                    ClusterMirrorManager.stopCapture()
+                    enableAlerts = false
+                    prefs.edit { putBoolean(SharedPreferencesKeys.ENABLE_CLUSTER_ALERTS.key, false) }
 
                     try {
                         ServiceManager.getInstance().ensureSystemApps()
@@ -1721,6 +1760,153 @@ fun TelasTab() {
                 }
             },
             enabled = enableProjector
+        ),
+        SettingItem(
+            title = "Espelhar navegação no cluster",
+            description = SharedPreferencesKeys.ENABLE_CLUSTER_MIRROR.description,
+            checked = enableMirror,
+            onCheckedChange = {
+                enableMirror = it
+                prefs.edit { putBoolean(SharedPreferencesKeys.ENABLE_CLUSTER_MIRROR.key, it) }
+                if (!it) {
+                    // Desligar na tela de configurações encerra a captura de
+                    // verdade; a ação do volante é que só oculta/mostra.
+                    ClusterMirrorManager.stopCapture()
+                } else {
+                    try {
+                        ServiceManager.getInstance().ensureSystemApps()
+                    } catch (e: Exception) {
+                        Log.e("TelasTab", "Erro ao ajustar apps do sistema: ${e.message}", e)
+                    }
+                    if (!ClusterMirrorManager.isProjectionAuthorized) {
+                        try {
+                            captureLauncher.launch(projectionManager.createScreenCaptureIntent())
+                        } catch (t: Throwable) {
+                            Log.e("TelasTab", "Erro ao pedir captura de tela", t)
+                            enableMirror = false
+                            prefs.edit {
+                                putBoolean(SharedPreferencesKeys.ENABLE_CLUSTER_MIRROR.key, false)
+                            }
+                        }
+                    }
+                }
+            },
+            enabled = enableProjector,
+            customContent = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = when {
+                            mirrorActive && enableAlerts ->
+                                "Espelhando no mapa central; os alertas ocupam as bordas e os instrumentos nativos continuam visíveis."
+                            mirrorActive ->
+                                "Espelhando a tela principal em tela cheia. Os instrumentos nativos ficam cobertos."
+                            ClusterMirrorManager.isProjectionAuthorized ->
+                                "Captura autorizada; aguardando o display do cluster."
+                            else ->
+                                "Captura não autorizada. Autorize para ver o CarPlay/Waze no painel."
+                        },
+                        color = AppColors.TextSecondary,
+                        fontSize = 15.sp,
+                        lineHeight = 19.sp
+                    )
+                    Text(
+                        text = if (enableAlerts) {
+                            "Com os alertas ligados, o mapa fica no centro e os testemunhos usam as bordas. Sem alertas, o espelhamento volta a ocupar a tela toda."
+                        } else {
+                            "O painel mostra a tela principal inteira. Ligue os alertas do carro para usar o mapa central com os testemunhos nas bordas."
+                        },
+                        color = AppColors.TextSecondary,
+                        fontSize = 13.sp,
+                        lineHeight = 17.sp
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (!ClusterMirrorManager.isProjectionAuthorized) {
+                            Button(
+                                onClick = {
+                                    try {
+                                        captureLauncher.launch(
+                                            projectionManager.createScreenCaptureIntent()
+                                        )
+                                    } catch (t: Throwable) {
+                                        Log.e("TelasTab", "Erro ao pedir captura de tela", t)
+                                    }
+                                },
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = AppColors.Primary
+                                )
+                            ) {
+                                Text("Autorizar captura", color = Color.White)
+                            }
+                        } else {
+                            Button(
+                                onClick = {
+                                    ClusterMirrorManager.stopCapture()
+                                    enableMirror = false
+                                    prefs.edit {
+                                        putBoolean(
+                                            SharedPreferencesKeys.ENABLE_CLUSTER_MIRROR.key,
+                                            false
+                                        )
+                                    }
+                                },
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = AppColors.ButtonSecondary
+                                )
+                            ) {
+                                Text("Encerrar captura", color = Color.White)
+                            }
+                        }
+                    }
+                }
+            }
+        ),
+        SettingItem(
+            title = "Alertas do carro no cluster",
+            description = SharedPreferencesKeys.ENABLE_CLUSTER_ALERTS.description,
+            checked = enableAlerts,
+            onCheckedChange = {
+                enableAlerts = it
+                prefs.edit { putBoolean(SharedPreferencesKeys.ENABLE_CLUSTER_ALERTS.key, it) }
+                try {
+                    ServiceManager.getInstance().ensureSystemApps()
+                } catch (e: Exception) {
+                    Log.e("TelasTab", "Erro ao ajustar apps do sistema: ${e.message}", e)
+                }
+            },
+            enabled = enableProjector,
+            customContent = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = "Com os alertas ligados, o mapa do CarPlay/Waze passa para o centro (1060×596) e os testemunhos usam as bordas: luzes no topo, ADAS no topo centro, críticos à esquerda e sistemas à direita.",
+                        color = AppColors.TextSecondary,
+                        fontSize = 13.sp,
+                        lineHeight = 17.sp
+                    )
+                    Text(
+                        text = "Os estados vêm de car.ipk_light.* e car.basic.*. Alguns testemunhos podem não existir no seu HEV; os que não têm sinal ficam apagados.",
+                        color = AppColors.TextSecondary,
+                        fontSize = 13.sp,
+                        lineHeight = 17.sp
+                    )
+                    Button(
+                        onClick = {
+                            try {
+                                ServiceManager.getInstance().dispatchServiceManagerEvent(
+                                    ServiceManagerEventType.TEST_CLUSTER_ALERTS,
+                                    3000
+                                )
+                            } catch (e: Exception) {
+                                Log.e("TelasTab", "Erro ao testar alertas: ${e.message}", e)
+                            }
+                        },
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = AppColors.Primary
+                        )
+                    ) {
+                        Text("Testar todos por 3 s", color = Color.White)
+                    }
+                }
+            }
         )
     )
 

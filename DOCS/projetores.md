@@ -317,6 +317,69 @@ window.focus = function(item) { setState('focusArea', item); };
 window.control = function(key, value) { setState(key, value); };
 ```
 
+## Espelhamento da tela principal (CarPlay/Waze)
+
+**Arquivos:** `managers/ClusterMirrorManager.kt`, `MirrorPermissionActivity.kt`,
+`projectors/InstrumentProjector2.kt`, `MainActivity.kt` (aba Telas)
+
+O `InstrumentProjector2` cria um `TextureView` em tela cheia no mesmo
+`Presentation` do Display 1, embaixo do círculo do A/C. O
+`ClusterMirrorManager` pede autorização de captura ao Android (`MediaProjection`),
+cria um `VirtualDisplay` espelhando o Display 0 e usa a `SurfaceTexture` do
+`TextureView` como saída. O cluster passa a mostrar a tela principal (CarPlay,
+Waze, Maps) inteira; o widget de A/C continua por cima no círculo quando o card
+nativo está ativo.
+
+- **Sem root/patch de sistema:** é o mesmo mecanismo de apps de espelhamento;
+  o usuário autoriza o diálogo do Android uma vez por sessão/boot.
+- **Dois recortes:** sem os alertas, o mapa ocupa a tela toda e cobre os
+  instrumentos nativos; com os alertas ligados, o mapa vai para o retângulo
+  central `x 430 · y 100 · 1060×596` (espaço 1920×860) e as bordas ficam para
+  os testemunhos e para o cluster nativo.
+- **Ação do volante:** `TOGGLE_CLUSTER_MIRROR` alterna a visibilidade; sem
+  autorização na sessão, abre a `MirrorPermissionActivity` para pedir a captura.
+- **Firmeza do vídeo:** `onSurfaceTextureUpdated` só mostra o TextureView no
+  primeiro frame; antes disso ele fica com `alpha = 0` para não cobrir o cluster
+  com um retângulo vazio.
+- **Proporção:** a matriz do TextureView faz center-crop para preencher a tela
+  do cluster quando a proporção do Display 0 difere da do painel.
+
+> O Waze via CarPlay não entrega o mapa ao cluster pelo protocolo da Apple; o
+> espelhamento mostra a tela do CarPlay que está no Display 0. Se o carro estiver
+> com o CarPlay em outro app (música, por exemplo), o cluster espelha esse app.
+> Para o Waze nativo (APK Android na central), o mesmo espelhamento funciona.
+
+## Alertas do carro no cluster
+
+**Arquivos:** `managers/ClusterAlertsManager.kt`,
+`app/src/main/res/raw/cluster_alerts.html`, `projectors/InstrumentProjector2.kt`,
+`MainActivity.kt` (aba Telas)
+
+Com `ENABLE_CLUSTER_ALERTS`, o `InstrumentProjector2` cria um segundo WebView
+transparente em tela cheia, por cima do espelhamento e embaixo do círculo do
+A/C. O HTML desenha 32 testemunhos nas mesmas posições do protótipo:
+
+| Zona | Coordenadas (1920×860) | Conteúdo |
+|------|------------------------|----------|
+| A | `x 14 · y 10 · 330×82` | setas, luzes alta/baixa e neblinas |
+| B | `x 736 · y 10 · 462×82` | ACC, LKA, LDW, FCW, ponto cego e DMS |
+| C | `x 1680 · y 10 · 216×82` | seta direita, AVAS e READY |
+| D | `x 8 · y 116 · 60×558` | ABS, ESP, airbag, cinto, 12 V, óleo, motor, EPS, EPB e freio |
+| E | `x 1856 · y 116 · 56×444` | TPMS, porta, combustível, limpador, temperatura, HV, potência e cruzeiro |
+
+- **Fonte dos estados:** `ClusterAlertsManager` lê `car.ipk_light.*` e
+  `car.basic.*` pelo `ServiceManager`. As chaves usadas entram em
+  `ServiceManager.DEFAULT_KEYS` para o `ControlService` publicá-las.
+- **WebView:** o asset usa `vw` (não `cqw`) para compatibilidade com o WebView
+  do Android 9. O fundo é transparente; as posições são percentuais.
+- **Comandos JS:** `setAlerts({"1":true,...})` para os estados ao vivo e
+  `setAll(true)` para o teste de 3 s ("Testar todos por 3 s" na aba Telas).
+- **Sem sinal no HEV:** limpador de para-brisa e o cruzeiro não adaptativo
+  (o CCO alimenta o ACC) não têm propriedade dedicada e ficam apagados; o
+  restante usa o testemunho do próprio cluster.
+- **Ordem:** espelhamento → alertas → círculo do A/C. O círculo continua por
+  cima, mas não cruza as colunas D/E.
+
 ## Botões do Volante
 
 ### Keycodes de navegação (menu do cluster)

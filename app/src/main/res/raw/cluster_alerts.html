@@ -1,0 +1,191 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<style>
+  html, body {
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+    background: transparent;
+  }
+
+  #alerts { position: absolute; inset: 0; }
+
+  .tell {
+    position: absolute;
+    display: grid;
+    place-items: center;
+    border: 1px solid var(--tone-line);
+    border-radius: .55vw;
+    background: linear-gradient(180deg, var(--tone-soft), rgba(5, 10, 15, .72));
+    color: var(--tone);
+    box-shadow: inset 0 0 0 .08vw rgba(255, 255, 255, .03), 0 0 1.1vw var(--tone-glow);
+    opacity: 0;
+    transition: opacity .12s ease, filter .12s ease;
+  }
+
+  .tell.small { border-radius: .42vw; }
+  .tell.on, body.test .tell { opacity: 1; }
+
+  .tell svg.ico {
+    display: block;
+    width: 1.95vw;
+    height: 1.95vw;
+  }
+
+  .tell.small svg.ico { width: 1.6vw; height: 1.6vw; }
+
+  .sprite { position: absolute; width: 0; height: 0; overflow: hidden; }
+
+  .tone-red {
+    --tone: #ff5b5b;
+    --tone-soft: rgba(255, 91, 91, .12);
+    --tone-line: rgba(255, 91, 91, .55);
+    --tone-glow: rgba(255, 91, 91, .26);
+  }
+
+  .tone-amber {
+    --tone: #ffb020;
+    --tone-soft: rgba(255, 176, 32, .12);
+    --tone-line: rgba(255, 176, 32, .55);
+    --tone-glow: rgba(255, 176, 32, .24);
+  }
+
+  .tone-green {
+    --tone: #45d18c;
+    --tone-soft: rgba(69, 209, 140, .12);
+    --tone-line: rgba(69, 209, 140, .55);
+    --tone-glow: rgba(69, 209, 140, .22);
+  }
+
+  .tone-blue {
+    --tone: #5cb8ff;
+    --tone-soft: rgba(92, 184, 255, .12);
+    --tone-line: rgba(92, 184, 255, .55);
+    --tone-glow: rgba(92, 184, 255, .22);
+  }
+</style>
+</head>
+<body>
+<div id="alerts" aria-hidden="true"></div>
+
+<svg class="sprite" aria-hidden="true" focusable="false">
+  <defs>
+    <symbol id="i-arrow-left" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12H4M4 12l7-7M4 12l7 7"/></symbol>
+    <symbol id="i-arrow-right" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12h16M20 12l-7-7M20 12l-7 7"/></symbol>
+    <symbol id="i-head-high" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9h5a4 4 0 0 1 0 8H3z"/><path d="M13 10h8M13 14h8M15 7l6-2M15 17l6 2"/></symbol>
+    <symbol id="i-head-low" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9h5a4 4 0 0 1 0 8H3z"/><path d="M13 10h7M14 14h7M15 18l5 2"/></symbol>
+    <symbol id="i-fog" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9h5a4 4 0 0 1 0 8H3z"/><path d="M13 9c2 0 2 2 4 2s2-2 4-2M13 13c2 0 2 2 4 2s2-2 4-2M13 17c2 0 2 2 4 2s2-2 4-2"/></symbol>
+    <symbol id="i-acc" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 15h9l2-3H7z"/><circle cx="7" cy="17" r="1.2"/><circle cx="13" cy="17" r="1.2"/><path d="M17 9q2.5 3 0 6M20 7q3 5 0 10"/></symbol>
+    <symbol id="i-lane" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M7 21L10 4M17 21L14 4"/><path d="M9.5 14h5l1 3h-7z"/></symbol>
+    <symbol id="i-ldw" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M7 21L10 5M17 21L14 5"/><path d="M12 7l4 7H8z"/><path d="M12 10v2M12 13.5v.1"/></symbol>
+    <symbol id="i-fcw" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 15h9l2-3H6z"/><circle cx="6" cy="17" r="1.2"/><circle cx="12" cy="17" r="1.2"/><path d="M18 7l3-3M20 11h3M18 15l3 3"/></symbol>
+    <symbol id="i-bsm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 15h10l2-3H7z"/><circle cx="7" cy="17" r="1.2"/><circle cx="13" cy="17" r="1.2"/><path d="M17 9q2.5 3 0 6M20 7q3 5 0 10"/></symbol>
+    <symbol id="i-dms" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></symbol>
+    <symbol id="i-avas" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9h4l5-4v14l-5-4H4z"/><path d="M16 9q2.5 3 0 6M19 7q3 5 0 10"/></symbol>
+    <symbol id="i-ready" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M8 12l3 3 5-6"/></symbol>
+    <symbol id="i-abs" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><text x="12" y="15" text-anchor="middle" font-family="Inter, sans-serif" font-size="7.5" font-weight="700" fill="currentColor" stroke="none">ABS</text></symbol>
+    <symbol id="i-esp" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 14h9l2-3H8z"/><circle cx="8" cy="16" r="1.2"/><circle cx="13" cy="16" r="1.2"/><path d="M3 20c3-2 5 2 8 0s5 2 8 0"/></symbol>
+    <symbol id="i-srs" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="6.5" r="2"/><path d="M9 8.5v6M6 21v-4h6v4"/><circle cx="17" cy="11" r="4"/><path d="M14 8l6 6M20 8l-6 6"/></symbol>
+    <symbol id="i-belt" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="10" cy="6.5" r="2"/><path d="M10 8.5v7M7 21v-3h6v3"/><path d="M6 10l11 8"/></symbol>
+    <symbol id="i-batt12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="7" width="16" height="10" rx="2"/><path d="M19 10h2v4h-2"/><path d="M8 10v4M6 12h4M14 12h3"/></symbol>
+    <symbol id="i-oil" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 16h11l3-3h2v6H4z"/><path d="M7 13V9h5l2 3"/><path d="M12 3c1 1 2 2 2 3a2 2 0 1 1-4 0c0-1 1-2 2-3z"/></symbol>
+    <symbol id="i-engine" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 10h3V7h6v3h3v7H4z"/><path d="M7 17v2M16 17v2M13 7V4h4"/></symbol>
+    <symbol id="i-eps" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="2.4"/><path d="M4.5 10.5h15M12 14v6"/></symbol>
+    <symbol id="i-epb" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8"/><path d="M5 8a6.5 6.5 0 0 0 0 8M19 8a6.5 6.5 0 0 1 0 8"/><text x="12" y="15.2" text-anchor="middle" font-family="Inter, sans-serif" font-size="8" font-weight="700" fill="currentColor" stroke="none">P</text></symbol>
+    <symbol id="i-brake" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8"/><path d="M5 8a6.5 6.5 0 0 0 0 8M19 8a6.5 6.5 0 0 1 0 8"/><path d="M12 7v6M12 16v.2"/></symbol>
+    <symbol id="i-tpms" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 18a6 6 0 1 1 12 0"/><path d="M6 18h12"/><path d="M12 9v3M12 14.5v.1"/></symbol>
+    <symbol id="i-door" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 15h10l2-4H6L4 15z"/><path d="M8 11V7h6l2 4"/><path d="M17 15h4"/></symbol>
+    <symbol id="i-fuel" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 20V6a2 2 0 0 1 2-2h5a2 2 0 0 1 2 2v14"/><path d="M5 20h10M5 12h9"/><path d="M15 9h3v8a2 2 0 0 0 4 0V9l-2-2"/></symbol>
+    <symbol id="i-washer" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 16l4-8 14 2-4 8z"/><path d="M9 13l3 3M13 12l3 3"/><path d="M6 6c1-1 1-2 0-3M10 5c1-1 1-2 0-3"/></symbol>
+    <symbol id="i-temp" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10 14V6a2 2 0 0 1 4 0v8a4 4 0 1 1-4 0z"/><path d="M12 10v5"/><path d="M16 9h3M16 13h3"/></symbol>
+    <symbol id="i-hv" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="7" width="16" height="10" rx="2"/><path d="M19 10h2v4h-2"/><path d="M12 8l-2 4h3l-2 4"/></symbol>
+    <symbol id="i-pot" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 16a8 8 0 1 1 16 0"/><path d="M12 16l4-5"/><path d="M4 16h16"/><path d="M16 5l5 5" stroke-dasharray="2 2"/></symbol>
+    <symbol id="i-cc" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 16a8 8 0 1 1 16 0"/><path d="M12 16l4-4"/><path d="M12 16h.1"/></symbol>
+  </defs>
+</svg>
+
+<script>
+  (function () {
+    "use strict";
+
+    var ALERTS = [
+      { id: 1, icon: "i-arrow-left", tone: "green", x: 24, y: 28, w: 52, h: 52 },
+      { id: 2, icon: "i-head-high", tone: "blue", x: 88, y: 28, w: 52, h: 52 },
+      { id: 3, icon: "i-head-low", tone: "green", x: 152, y: 28, w: 52, h: 52 },
+      { id: 4, icon: "i-fog", tone: "green", x: 216, y: 28, w: 52, h: 52 },
+      { id: 5, icon: "i-fog", tone: "amber", x: 280, y: 28, w: 52, h: 52 },
+      { id: 6, icon: "i-acc", tone: "blue", x: 776, y: 28, w: 52, h: 52 },
+      { id: 7, icon: "i-lane", tone: "green", x: 842, y: 28, w: 52, h: 52 },
+      { id: 8, icon: "i-ldw", tone: "amber", x: 908, y: 28, w: 52, h: 52 },
+      { id: 9, icon: "i-fcw", tone: "red", x: 974, y: 28, w: 52, h: 52 },
+      { id: 10, icon: "i-bsm", tone: "amber", x: 1040, y: 28, w: 52, h: 52 },
+      { id: 11, icon: "i-dms", tone: "amber", x: 1106, y: 28, w: 52, h: 52 },
+      { id: 12, icon: "i-arrow-right", tone: "green", x: 1838, y: 28, w: 52, h: 52 },
+      { id: 13, icon: "i-avas", tone: "blue", x: 1772, y: 28, w: 52, h: 52 },
+      { id: 14, icon: "i-ready", tone: "green", x: 1706, y: 28, w: 52, h: 52 },
+      { id: 15, icon: "i-abs", tone: "amber", x: 16, y: 134, w: 44, h: 44 },
+      { id: 16, icon: "i-esp", tone: "amber", x: 16, y: 188, w: 44, h: 44 },
+      { id: 17, icon: "i-srs", tone: "red", x: 16, y: 242, w: 44, h: 44 },
+      { id: 18, icon: "i-belt", tone: "red", x: 16, y: 296, w: 44, h: 44 },
+      { id: 19, icon: "i-batt12", tone: "red", x: 16, y: 350, w: 44, h: 44 },
+      { id: 20, icon: "i-oil", tone: "red", x: 16, y: 404, w: 44, h: 44 },
+      { id: 21, icon: "i-engine", tone: "amber", x: 16, y: 458, w: 44, h: 44 },
+      { id: 22, icon: "i-eps", tone: "red", x: 16, y: 512, w: 44, h: 44 },
+      { id: 23, icon: "i-epb", tone: "red", x: 16, y: 566, w: 44, h: 44 },
+      { id: 24, icon: "i-brake", tone: "red", x: 16, y: 620, w: 44, h: 44 },
+      { id: 25, icon: "i-tpms", tone: "amber", x: 1868, y: 134, w: 44, h: 44 },
+      { id: 26, icon: "i-door", tone: "red", x: 1868, y: 188, w: 44, h: 44 },
+      { id: 27, icon: "i-fuel", tone: "amber", x: 1868, y: 242, w: 44, h: 44 },
+      { id: 28, icon: "i-washer", tone: "amber", x: 1868, y: 296, w: 44, h: 44 },
+      { id: 29, icon: "i-temp", tone: "red", x: 1868, y: 350, w: 44, h: 44 },
+      { id: 30, icon: "i-hv", tone: "amber", x: 1868, y: 404, w: 44, h: 44 },
+      { id: 31, icon: "i-pot", tone: "amber", x: 1868, y: 458, w: 44, h: 44 },
+      { id: 32, icon: "i-cc", tone: "green", x: 1868, y: 512, w: 44, h: 44 }
+    ];
+
+    var layer = document.getElementById("alerts");
+
+    function svgIcon(id) {
+      var svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+      svg.setAttribute("class", "ico");
+      svg.setAttribute("viewBox", "0 0 24 24");
+      svg.setAttribute("aria-hidden", "true");
+      var use = document.createElementNS("http://www.w3.org/2000/svg", "use");
+      use.setAttribute("href", "#" + id);
+      use.setAttributeNS("http://www.w3.org/1999/xlink", "xlink:href", "#" + id);
+      svg.appendChild(use);
+      return svg;
+    }
+
+    ALERTS.forEach(function (a) {
+      var el = document.createElement("div");
+      el.className = "tell " + (a.w > 44 ? "" : "small ") + "tone-" + a.tone;
+      el.setAttribute("data-id", String(a.id));
+      el.style.left = (a.x / 1920 * 100) + "%";
+      el.style.top = (a.y / 860 * 100) + "%";
+      el.style.width = (a.w / 1920 * 100) + "%";
+      el.style.height = (a.h / 860 * 100) + "%";
+      el.appendChild(svgIcon(a.icon));
+      layer.appendChild(el);
+    });
+
+    window.setAlerts = function (state) {
+      var tells = layer.querySelectorAll(".tell");
+      for (var i = 0; i < tells.length; i++) {
+        var id = tells[i].getAttribute("data-id");
+        tells[i].classList.toggle("on", !!(state && state[id]));
+      }
+    };
+
+    window.setAll = function (on) {
+      document.body.classList.toggle("test", !!on);
+    };
+  })();
+</script>
+</body>
+</html>

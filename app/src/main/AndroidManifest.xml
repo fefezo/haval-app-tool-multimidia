@@ -45,6 +45,14 @@
             android:theme="@style/Theme.HavalShisuku">
         </activity>
 
+        <activity
+            android:name=".MirrorPermissionActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:launchMode="singleTop"
+            android:noHistory="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+
         <service
             android:name=".services.ForegroundService"
             android:directBootAware="true"

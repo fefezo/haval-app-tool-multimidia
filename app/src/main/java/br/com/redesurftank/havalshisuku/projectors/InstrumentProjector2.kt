@@ -9,7 +9,9 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.util.DisplayMetrics
 import android.view.Display
+import android.view.TextureView
 import android.view.View
 import android.view.ViewOutlineProvider
 import android.view.WindowManager
@@ -24,6 +26,8 @@ import androidx.core.graphics.drawable.toDrawable
 import androidx.core.view.isVisible
 import br.com.redesurftank.App
 import br.com.redesurftank.havalshisuku.R
+import br.com.redesurftank.havalshisuku.managers.ClusterAlertsManager
+import br.com.redesurftank.havalshisuku.managers.ClusterMirrorManager
 import br.com.redesurftank.havalshisuku.managers.ServiceManager
 import br.com.redesurftank.havalshisuku.models.CarConstants
 import br.com.redesurftank.havalshisuku.models.ServiceManagerEventType
@@ -42,6 +46,12 @@ class InstrumentProjector2(outerContext: Context, display: Display) : BaseProjec
     private val pendingJsQueues = mutableMapOf<WebView, MutableList<String>>()
     private lateinit var root: FrameLayout;
     private var webContainer: FrameLayout? = null
+    private var mirrorTextureView: TextureView? = null
+    private var alertsWebView: WebView? = null
+    private val alertsLoaded = mutableMapOf<WebView, Boolean>()
+    private val alertsPendingJsQueues = mutableMapOf<WebView, MutableList<String>>()
+    private var alertsPulseRunnable: Runnable? = null
+    private val alertsUpdateRunnable = Runnable { sendAlertsToWebView() }
 
     // v2.3: diagnóstico — linha de saúde periódica (30s) no logcat em Log.w de
     // propósito: o logcat deste head unit FILTRA INFO (só WARN+ é gravado — vimos
@@ -68,6 +78,8 @@ class InstrumentProjector2(outerContext: Context, display: Display) : BaseProjec
                         "mainScreenOn=${ServiceManager.getInstance().isMainScreenOn} " +
                         "rootVisible=${root.isVisible} circularVisible=${webContainer?.isVisible} " +
                         "webView=${if (webView == null) "null" else "alive"} loaded=${webViewsLoaded[webView] == true} " +
+                        "alerts=${if (alertsWebView == null) "null" else "alive"} alertsLoaded=${alertsLoaded[alertsWebView] == true} " +
+                        "mirrorActive=${ClusterMirrorManager.isActive} " +
                         "drying=${ServiceManager.getInstance().isDryingModeActive} " +
                         "shutdownDrying=${ServiceManager.getInstance().isShutdownDryingActive}"
                 )
@@ -81,17 +93,85 @@ class InstrumentProjector2(outerContext: Context, display: Display) : BaseProjec
     private val prefsListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
         if (key in listOf(
                 SharedPreferencesKeys.ENABLE_INSTRUMENT_CUSTOM_MEDIA_INTEGRATION.key,
+                SharedPreferencesKeys.ENABLE_CLUSTER_MIRROR.key,
+                SharedPreferencesKeys.ENABLE_CLUSTER_ALERTS.key,
                 SharedPreferencesKeys.ENABLE_INSTRUMENT_PROJECTOR.key
             )
         ) {
             ensureUi {
-                root.isVisible = shouldShowProjector() && ServiceManager.getInstance().isMainScreenOn
+                val projectorActive =
+                    shouldShowProjector() && ServiceManager.getInstance().isMainScreenOn
+                root.isVisible = projectorActive
+                val mirrorEnabled = preferences.getBoolean(
+                    SharedPreferencesKeys.ENABLE_CLUSTER_MIRROR.key,
+                    false
+                )
+                val alertsEnabled = preferences.getBoolean(
+                    SharedPreferencesKeys.ENABLE_CLUSTER_ALERTS.key,
+                    false
+                )
+                mirrorTextureView?.apply {
+                    layoutParams = mirrorLayoutParams()
+                    visibility = if (mirrorEnabled) View.VISIBLE else View.GONE
+                    if (!mirrorEnabled) alpha = 0f
+                    requestLayout()
+                }
+                if (alertsEnabled && alertsWebView == null) setupAlertsView()
+                alertsWebView?.isVisible = alertsEnabled
+                ClusterMirrorManager.setScreenOn(projectorActive)
+                sendAlertsToWebView()
             }
         }
     }
 
     private fun shouldShowProjector(): Boolean {
-        return preferences.getBoolean(SharedPreferencesKeys.ENABLE_INSTRUMENT_PROJECTOR.key, false) && preferences.getBoolean(SharedPreferencesKeys.ENABLE_INSTRUMENT_CUSTOM_MEDIA_INTEGRATION.key, false)
+        val projectorEnabled = preferences.getBoolean(
+            SharedPreferencesKeys.ENABLE_INSTRUMENT_PROJECTOR.key,
+            false
+        )
+        val customMediaEnabled = preferences.getBoolean(
+            SharedPreferencesKeys.ENABLE_INSTRUMENT_CUSTOM_MEDIA_INTEGRATION.key,
+            false
+        )
+        val mirrorEnabled = preferences.getBoolean(
+            SharedPreferencesKeys.ENABLE_CLUSTER_MIRROR.key,
+            false
+        )
+        val alertsEnabled = preferences.getBoolean(
+            SharedPreferencesKeys.ENABLE_CLUSTER_ALERTS.key,
+            false
+        )
+        return projectorEnabled && (customMediaEnabled || mirrorEnabled || alertsEnabled)
+    }
+
+    /**
+     * Com os alertas ligados o mapa sai da tela cheia e fica no retângulo
+     * central do protótipo, liberando as bordas para os testemunhos. Sem
+     * alertas, mantém o espelhamento em tela cheia.
+     */
+    private fun mirrorLayoutParams(): FrameLayout.LayoutParams {
+        val alertsEnabled = preferences.getBoolean(
+            SharedPreferencesKeys.ENABLE_CLUSTER_ALERTS.key,
+            false
+        )
+        if (!alertsEnabled) {
+            return FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
+            )
+        }
+        val metrics = DisplayMetrics()
+        display.getRealMetrics(metrics)
+        val width = metrics.widthPixels
+        val height = metrics.heightPixels
+        val left = Math.round(width * 430f / 1920f)
+        val top = Math.round(height * 100f / 860f)
+        val mapWidth = Math.round(width * 1060f / 1920f)
+        val mapHeight = Math.round(height * 596f / 860f)
+        return FrameLayout.LayoutParams(mapWidth, mapHeight).apply {
+            leftMargin = left
+            topMargin = top
+        }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -104,6 +184,29 @@ class InstrumentProjector2(outerContext: Context, display: Display) : BaseProjec
 
         root = FrameLayout(context)
         setContentView(root)
+
+        // Espelhamento da tela principal (CarPlay/Waze) em tela cheia no
+        // cluster. Fica embaixo do widget circular do A/C: o mapa ocupa todo o
+        // painel e o menu de A/C aparece por cima quando o card nativo está
+        // ativo. alpha=0 enquanto não há frames, para não cobrir o cluster
+        // nativo antes da captura começar.
+        val mirrorEnabled = preferences.getBoolean(
+            SharedPreferencesKeys.ENABLE_CLUSTER_MIRROR.key,
+            false
+        )
+        val mirrorView = TextureView(context).apply {
+            layoutParams = mirrorLayoutParams()
+            isOpaque = false
+            alpha = 0f
+            visibility = if (mirrorEnabled) View.VISIBLE else View.GONE
+        }
+        root.addView(mirrorView)
+        mirrorTextureView = mirrorView
+        ClusterMirrorManager.attachView(mirrorView)
+
+        if (preferences.getBoolean(SharedPreferencesKeys.ENABLE_CLUSTER_ALERTS.key, false)) {
+            setupAlertsView()
+        }
 
         val radius = 226
         val centerX = 1630
@@ -248,9 +351,26 @@ class InstrumentProjector2(outerContext: Context, display: Display) : BaseProjec
             }
         }
 
+        // Camada de alertas: qualquer propriedade que alimenta um testemunho
+        // reenvia o estado completo (são 32 booleanos; o JSON é pequeno).
+        ServiceManager.getInstance().addDataChangedListener { key, _ ->
+            if (ClusterAlertsManager.relevantKeys.contains(key)) {
+                ensureUi {
+                    // O carro manda vários ipk_light juntos; coalesce para não
+                    // atravessar o WebView uma vez por chave.
+                    handler.removeCallbacks(alertsUpdateRunnable)
+                    handler.postDelayed(alertsUpdateRunnable, 80L)
+                }
+            }
+        }
+
         ServiceManager.getInstance().addServiceManagerEventListener { event, args ->
             ensureUi {
                 when (event) {
+                    ServiceManagerEventType.TEST_CLUSTER_ALERTS -> {
+                        pulseAlerts()
+                    }
+
                     ServiceManagerEventType.CLUSTER_CARD_CHANGED -> {
                         val card = args[0] as Int
                         Log.w("InstrumentProjector2", "CLUSTER_CARD_CHANGED card=$card | isShowing=${isShowing} rootVisible=${root.isVisible} | circular.isVisible=${circularView.isVisible} | webView=${if (webView == null) "null" else "alive, loaded=${webViewsLoaded[webView] == true}"}")
@@ -384,6 +504,125 @@ class InstrumentProjector2(outerContext: Context, display: Display) : BaseProjec
         }
     }
 
+    @SuppressLint("SetJavaScriptEnabled")
+    private fun setupAlertsView() {
+        if (alertsWebView != null) return
+        Log.w("InstrumentProjector2", "Alertas: criando WebView")
+        val web = WebView(context).apply {
+            layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
+            )
+            setBackgroundColor(Color.TRANSPARENT)
+            isFocusable = false
+            isFocusableInTouchMode = false
+            isClickable = false
+            isVerticalScrollBarEnabled = false
+            isHorizontalScrollBarEnabled = false
+            settings.javaScriptEnabled = true
+            settings.domStorageEnabled = false
+            settings.useWideViewPort = true
+            settings.loadWithOverviewMode = true
+            settings.setSupportZoom(false)
+            settings.builtInZoomControls = false
+            settings.displayZoomControls = false
+            webViewClient = object : WebViewClient() {
+                override fun onPageFinished(view: WebView?, url: String?) {
+                    super.onPageFinished(view, url)
+                    view?.let {
+                        alertsLoaded[it] = true
+                        Log.w("InstrumentProjector2", "Alertas: WebView carregado")
+                        sendAlertsToWebView()
+                        alertsPendingJsQueues.remove(it)?.forEach { js ->
+                            it.evaluateJavascript(js, null)
+                        }
+                    }
+                }
+
+                override fun onRenderProcessGone(view: WebView?, detail: RenderProcessGoneDetail?): Boolean {
+                    Log.w("InstrumentProjector2", "Alertas: renderer gone — recriando WebView")
+                    recreateAlertsWebView()
+                    return true
+                }
+            }
+            webChromeClient = object : WebChromeClient() {
+                override fun onConsoleMessage(consoleMessage: ConsoleMessage): Boolean {
+                    Log.w(
+                        "InstrumentProjector2",
+                        "[Alertas JS] ${consoleMessage.message()} " +
+                            "(${consoleMessage.sourceId()}:${consoleMessage.lineNumber()})"
+                    )
+                    return true
+                }
+            }
+            loadDataWithBaseURL(
+                null,
+                readRawHtml(context, R.raw.cluster_alerts),
+                "text/html",
+                "UTF-8",
+                null
+            )
+        }
+        web.isVisible = preferences.getBoolean(
+            SharedPreferencesKeys.ENABLE_CLUSTER_ALERTS.key,
+            false
+        )
+        root.addView(web)
+        alertsWebView = web
+        Log.w("InstrumentProjector2", "Alertas: WebView criado no display ${display.displayId}")
+    }
+
+    private fun recreateAlertsWebView() {
+        val old = alertsWebView ?: return
+        root.removeView(old)
+        old.destroy()
+        alertsWebView = null
+        alertsLoaded.clear()
+        alertsPendingJsQueues.clear()
+        setupAlertsView()
+        sendAlertsToWebView()
+    }
+
+    private fun sendAlertsToWebView() {
+        val web = alertsWebView ?: return
+        val enabled = preferences.getBoolean(
+            SharedPreferencesKeys.ENABLE_CLUSTER_ALERTS.key,
+            false
+        )
+        web.isVisible = enabled
+        if (!enabled) {
+            alertsPulseRunnable?.let { handler.removeCallbacks(it) }
+            alertsPulseRunnable = null
+            evaluateAlertsJsIfReady(web, "setAll(false)")
+            evaluateAlertsJsIfReady(web, "setAlerts({})")
+            return
+        }
+        evaluateAlertsJsIfReady(web, "setAlerts(${ClusterAlertsManager.stateJson()})")
+    }
+
+    private fun evaluateAlertsJsIfReady(web: WebView, js: String) {
+        if (alertsLoaded[web] == true) {
+            web.evaluateJavascript(js, null)
+        } else {
+            alertsPendingJsQueues.getOrPut(web) { mutableListOf() }.add(js)
+        }
+    }
+
+    /** Acende os 32 testemunhos por 3 s (validação das posições). */
+    private fun pulseAlerts() {
+        val web = alertsWebView ?: return
+        if (!preferences.getBoolean(SharedPreferencesKeys.ENABLE_CLUSTER_ALERTS.key, false)) return
+        web.isVisible = true
+        evaluateAlertsJsIfReady(web, "setAll(true)")
+        alertsPulseRunnable?.let { handler.removeCallbacks(it) }
+        val end = Runnable {
+            evaluateAlertsJsIfReady(web, "setAll(false)")
+            sendAlertsToWebView()
+        }
+        alertsPulseRunnable = end
+        handler.postDelayed(end, 3000L)
+    }
+
     // v2.1: recria o WebView depois que o renderer morre (onRenderProcessGone). O novo
     // carregamento re-enfileira os eventos recebidos no meio (evaluateJsIfReady) e o
     // onPageFinished os drena, então o widget volta vivo com o estado atual.
@@ -463,21 +702,25 @@ class InstrumentProjector2(outerContext: Context, display: Display) : BaseProjec
         }
     }
 
-    fun readRawHtml(context: Context): String {
-        return context.resources.openRawResource(R.raw.app).bufferedReader().use { it.readText() }
+    fun readRawHtml(context: Context): String = readRawHtml(context, R.raw.app)
+
+    private fun readRawHtml(context: Context, resId: Int): String {
+        return context.resources.openRawResource(resId).bufferedReader().use { it.readText() }
     }
 
     override fun carMainScreenOff() {
         ensureUi {
             Log.w("InstrumentProjector2", "carMainScreenOff — escondendo root (motor desligado?)")
             root.isVisible = false;
+            ClusterMirrorManager.setScreenOn(false)
         }
     }
 
     override fun carMainScreenOn() {
         ensureUi {
             Log.w("InstrumentProjector2", "carMainScreenOn — mostrando root (motor ligado)")
-            root.isVisible = true;
+            root.isVisible = shouldShowProjector()
+            ClusterMirrorManager.setScreenOn(shouldShowProjector())
         }
     }
 
