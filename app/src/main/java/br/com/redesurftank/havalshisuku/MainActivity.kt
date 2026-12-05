@@ -145,6 +145,7 @@ import br.com.redesurftank.havalshisuku.managers.TankLog
 import br.com.redesurftank.havalshisuku.managers.TripLog
 import br.com.redesurftank.havalshisuku.models.AppInfo
 import br.com.redesurftank.havalshisuku.models.CarConstants
+import br.com.redesurftank.havalshisuku.models.ClusterOverlayMode
 import br.com.redesurftank.havalshisuku.models.ServiceManagerEventType
 import br.com.redesurftank.havalshisuku.models.SharedPreferencesKeys
 import br.com.redesurftank.havalshisuku.models.SteeringWheelCustomActionType
@@ -1658,6 +1659,7 @@ fun FridaHooksTab() {
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TelasTab() {
     val context = LocalContext.current
@@ -1670,6 +1672,14 @@ fun TelasTab() {
     var showDatePicker by remember { mutableStateOf(false) }
     var enableMirror by remember { mutableStateOf(prefs.getBoolean(SharedPreferencesKeys.ENABLE_CLUSTER_MIRROR.key, false)) }
     var enableAlerts by remember { mutableStateOf(prefs.getBoolean(SharedPreferencesKeys.ENABLE_CLUSTER_ALERTS.key, false)) }
+    var overlayMode by remember {
+        mutableStateOf(
+            prefs.getString(
+                SharedPreferencesKeys.CLUSTER_OVERLAY_MODE.key,
+                ClusterOverlayMode.APP.key
+            ) ?: ClusterOverlayMode.APP.key
+        )
+    }
     var mirrorActive by remember { mutableStateOf(ClusterMirrorManager.isActive) }
     val projectionManager = remember {
         context.getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
@@ -1857,6 +1867,84 @@ fun TelasTab() {
                             }
                         }
                     }
+                }
+            }
+        ),
+        SettingItem(
+            title = "Camada de sobreposição do cluster",
+            description = SharedPreferencesKeys.CLUSTER_OVERLAY_MODE.description,
+            checked = true,
+            onCheckedChange = {},
+            hideSwitch = true,
+            enabled = enableProjector && enableMirror,
+            customContent = {
+                val currentMode = ClusterOverlayMode.fromKey(overlayMode)
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    var overlayMenuExpanded by remember { mutableStateOf(false) }
+                    ExposedDropdownMenuBox(
+                        expanded = overlayMenuExpanded,
+                        onExpandedChange = {
+                            if (enableProjector && enableMirror) overlayMenuExpanded = it
+                        }
+                    ) {
+                        TextField(
+                            value = currentMode.label,
+                            onValueChange = {},
+                            readOnly = true,
+                            enabled = enableProjector && enableMirror,
+                            trailingIcon = {
+                                ExposedDropdownMenuDefaults.TrailingIcon(
+                                    expanded = overlayMenuExpanded
+                                )
+                            },
+                            modifier = Modifier
+                                .menuAnchor()
+                                .fillMaxWidth(),
+                            colors = TextFieldDefaults.colors(
+                                focusedContainerColor = Color(0xFF2A2F37),
+                                unfocusedContainerColor = Color(0xFF2A2F37),
+                                disabledContainerColor = Color(0xFF2A2F37),
+                                focusedTextColor = Color.White,
+                                unfocusedTextColor = Color.White,
+                                disabledTextColor = Color(0xFFB0B8C4),
+                                focusedIndicatorColor = Color(0xFF4A9EFF),
+                                unfocusedIndicatorColor = Color(0xFF3A3F47),
+                                disabledIndicatorColor = Color(0xFF3A3F47)
+                            )
+                        )
+                        ExposedDropdownMenu(
+                            expanded = overlayMenuExpanded,
+                            onDismissRequest = { overlayMenuExpanded = false }
+                        ) {
+                            ClusterOverlayMode.entries.forEach { mode ->
+                                DropdownMenuItem(
+                                    text = { Text(mode.label) },
+                                    onClick = {
+                                        overlayMode = mode.key
+                                        prefs.edit {
+                                            putString(
+                                                SharedPreferencesKeys.CLUSTER_OVERLAY_MODE.key,
+                                                mode.key
+                                            )
+                                        }
+                                        overlayMenuExpanded = false
+                                    }
+                                )
+                            }
+                        }
+                    }
+                    Text(
+                        text = currentMode.description,
+                        color = AppColors.TextSecondary,
+                        fontSize = 13.sp,
+                        lineHeight = 17.sp
+                    )
+                    Text(
+                        text = "Troque a camada e veja qual cobre o cluster nativo. A permissão de sobreposição é concedida via Shizuku; a Activity é aberta com am start --display 1. Logs: tag InstrumentProjector2.",
+                        color = AppColors.TextSecondary,
+                        fontSize = 12.sp,
+                        lineHeight = 16.sp
+                    )
                 }
             }
         ),

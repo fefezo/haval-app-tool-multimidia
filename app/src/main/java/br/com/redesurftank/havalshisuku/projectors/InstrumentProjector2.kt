@@ -5,14 +5,18 @@ import android.content.Context
 import android.content.SharedPreferences
 import android.graphics.Color
 import android.graphics.Outline
+import android.graphics.PixelFormat
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.provider.Settings
 import android.util.DisplayMetrics
 import android.view.Display
+import android.view.Gravity
 import android.view.TextureView
 import android.view.View
+import android.view.ViewGroup
 import android.view.ViewOutlineProvider
 import android.view.WindowManager
 import android.util.Log
@@ -30,6 +34,7 @@ import br.com.redesurftank.havalshisuku.managers.ClusterAlertsManager
 import br.com.redesurftank.havalshisuku.managers.ClusterMirrorManager
 import br.com.redesurftank.havalshisuku.managers.ServiceManager
 import br.com.redesurftank.havalshisuku.models.CarConstants
+import br.com.redesurftank.havalshisuku.models.ClusterOverlayMode
 import br.com.redesurftank.havalshisuku.models.ServiceManagerEventType
 import br.com.redesurftank.havalshisuku.models.SharedPreferencesKeys
 import br.com.redesurftank.havalshisuku.models.SteeringWheelAcControlType
@@ -37,6 +42,7 @@ import br.com.redesurftank.havalshisuku.models.screens.GraphicsScreen
 import br.com.redesurftank.havalshisuku.models.screens.MainMenu
 import br.com.redesurftank.havalshisuku.models.screens.RegenScreen
 import br.com.redesurftank.havalshisuku.models.screens.Screen
+import br.com.redesurftank.havalshisuku.utils.ShizukuUtils
 import kotlin.math.roundToInt
 
 class InstrumentProjector2(outerContext: Context, display: Display) : BaseProjector(outerContext, display) {
@@ -52,6 +58,10 @@ class InstrumentProjector2(outerContext: Context, display: Display) : BaseProjec
     private val alertsPendingJsQueues = mutableMapOf<WebView, MutableList<String>>()
     private var alertsPulseRunnable: Runnable? = null
     private val alertsUpdateRunnable = Runnable { sendAlertsToWebView() }
+    private var overlayView: FrameLayout? = null
+    private var overlayWindowManager: WindowManager? = null
+    private var overlayType = 0
+    private var overlayActive = false
 
     // v2.3: diagnóstico — linha de saúde periódica (30s) no logcat em Log.w de
     // propósito: o logcat deste head unit FILTRA INFO (só WARN+ é gravado — vimos
@@ -79,6 +89,7 @@ class InstrumentProjector2(outerContext: Context, display: Display) : BaseProjec
                         "rootVisible=${root.isVisible} circularVisible=${webContainer?.isVisible} " +
                         "webView=${if (webView == null) "null" else "alive"} loaded=${webViewsLoaded[webView] == true} " +
                         "alerts=${if (alertsWebView == null) "null" else "alive"} alertsLoaded=${alertsLoaded[alertsWebView] == true} " +
+                        "overlay=$overlayActive " +
                         "mirrorActive=${ClusterMirrorManager.isActive} " +
                         "drying=${ServiceManager.getInstance().isDryingModeActive} " +
                         "shutdownDrying=${ServiceManager.getInstance().isShutdownDryingActive}"
@@ -95,13 +106,16 @@ class InstrumentProjector2(outerContext: Context, display: Display) : BaseProjec
                 SharedPreferencesKeys.ENABLE_INSTRUMENT_CUSTOM_MEDIA_INTEGRATION.key,
                 SharedPreferencesKeys.ENABLE_CLUSTER_MIRROR.key,
                 SharedPreferencesKeys.ENABLE_CLUSTER_ALERTS.key,
+                SharedPreferencesKeys.CLUSTER_OVERLAY_MODE.key,
                 SharedPreferencesKeys.ENABLE_INSTRUMENT_PROJECTOR.key
             )
         ) {
             ensureUi {
                 val projectorActive =
                     shouldShowProjector() && ServiceManager.getInstance().isMainScreenOn
-                root.isVisible = projectorActive
+                updateClusterOverlay()
+                root.isVisible = projectorActive && !overlayActive
+                overlayView?.isVisible = projectorActive && overlayActive
                 val mirrorEnabled = preferences.getBoolean(
                     SharedPreferencesKeys.ENABLE_CLUSTER_MIRROR.key,
                     false
@@ -150,6 +164,13 @@ class InstrumentProjector2(outerContext: Context, display: Display) : BaseProjec
      * alertas, mantém o espelhamento em tela cheia.
      */
     private fun mirrorLayoutParams(): FrameLayout.LayoutParams {
+        if (overlayActive) {
+            // Com a janela preta cobrindo o cluster nativo, o mapa usa a tela toda.
+            return FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
+            )
+        }
         val alertsEnabled = preferences.getBoolean(
             SharedPreferencesKeys.ENABLE_CLUSTER_ALERTS.key,
             false
@@ -172,6 +193,183 @@ class InstrumentProjector2(outerContext: Context, display: Display) : BaseProjec
             leftMargin = left
             topMargin = top
         }
+    }
+
+    /**
+     * Cria/derruba a janela preta que fica ACIMA do cluster nativo. Sem ela o
+     * carro continua desenhando velocímetro/avisos por cima (ou no buraco do
+     * card) do espelhamento. A permissão de sobreposição é concedida via
+     * Shizuku; se o WindowManager recusar, mantemos o comportamento antigo.
+     */
+    private fun updateClusterOverlay() {
+        val mirrorEnabled = preferences.getBoolean(
+            SharedPreferencesKeys.ENABLE_CLUSTER_MIRROR.key,
+            false
+        )
+        val mode = ClusterOverlayMode.fromKey(
+            preferences.getString(
+                SharedPreferencesKeys.CLUSTER_OVERLAY_MODE.key,
+                ClusterOverlayMode.APP.key
+            )
+        )
+        if (!mirrorEnabled || mode == ClusterOverlayMode.NONE) {
+            teardownClusterOverlay()
+            if (mirrorEnabled) {
+                // Volta o consumidor do MediaProjection para a Presentation.
+                mirrorTextureView?.let { ClusterMirrorManager.attachView(it) }
+            }
+            return
+        }
+        if (mode == ClusterOverlayMode.ACTIVITY) {
+            teardownClusterOverlay()
+            launchClusterOverlayActivity()
+            return
+        }
+        val type = if (mode == ClusterOverlayMode.SYSTEM) {
+            WindowManager.LayoutParams.TYPE_SYSTEM_ALERT
+        } else {
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+        }
+        if (overlayView != null && overlayType != type) teardownClusterOverlay()
+        if (overlayView == null) setupClusterOverlay(type)
+        mirrorTextureView?.let { ClusterMirrorManager.attachView(it) }
+    }
+
+    private fun launchClusterOverlayActivity() {
+        val context = App.getContext()
+        val component = "${context.packageName}/.ClusterOverlayActivity"
+        try {
+            ShizukuUtils.runCommandAndGetOutput(
+                arrayOf(
+                    "am", "start",
+                    "--display", display.displayId.toString(),
+                    "-n", component
+                )
+            )
+            Log.w("InstrumentProjector2", "Overlay: Activity solicitada no display ${display.displayId}")
+        } catch (t: Throwable) {
+            Log.e("InstrumentProjector2", "Overlay: am start da Activity falhou", t)
+        }
+    }
+
+    private fun ensureOverlayPermission(): Boolean {
+        val context = App.getContext()
+        if (Settings.canDrawOverlays(context)) return true
+        return try {
+            ShizukuUtils.runCommandAndGetOutput(
+                arrayOf(
+                    "appops", "set", context.packageName,
+                    "SYSTEM_ALERT_WINDOW", "allow"
+                )
+            )
+            Settings.canDrawOverlays(context)
+        } catch (t: Throwable) {
+            Log.w("InstrumentProjector2", "Overlay: falha ao conceder SYSTEM_ALERT_WINDOW", t)
+            false
+        }
+    }
+
+    private fun setupClusterOverlay(type: Int): Boolean {
+        if (overlayView != null) return true
+        if (!ensureOverlayPermission()) {
+            Log.w("InstrumentProjector2", "Overlay: permissão de sobreposição ausente")
+            return false
+        }
+        val displayContext = App.getContext().createDisplayContext(display)
+        val windowManager = displayContext.getSystemService(Context.WINDOW_SERVICE) as? WindowManager
+        if (windowManager == null) {
+            Log.w("InstrumentProjector2", "Overlay: WindowManager indisponível")
+            return false
+        }
+        val black = FrameLayout(displayContext).apply { setBackgroundColor(Color.BLACK) }
+        val params = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.MATCH_PARENT,
+            WindowManager.LayoutParams.MATCH_PARENT,
+            type,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
+                WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.TOP or Gravity.START
+            x = 0
+            y = 0
+            title = "ImpulseClusterOverlay"
+        }
+        try {
+            windowManager.addView(black, params)
+        } catch (t: Throwable) {
+            Log.e("InstrumentProjector2", "Overlay: addView falhou no display ${display.displayId}", t)
+            return false
+        }
+        overlayView = black
+        overlayWindowManager = windowManager
+        overlayType = type
+        overlayActive = true
+
+        mirrorTextureView?.let { view ->
+            (view.parent as? ViewGroup)?.removeView(view)
+            black.addView(
+                view,
+                FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.MATCH_PARENT,
+                    FrameLayout.LayoutParams.MATCH_PARENT
+                )
+            )
+        }
+        alertsWebView?.let { view ->
+            (view.parent as? ViewGroup)?.removeView(view)
+            black.addView(
+                view,
+                FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.MATCH_PARENT,
+                    FrameLayout.LayoutParams.MATCH_PARENT
+                )
+            )
+        }
+        webContainer?.let { view ->
+            (view.parent as? ViewGroup)?.removeView(view)
+            black.addView(view, view.layoutParams)
+        }
+        root.isVisible = false
+        black.isVisible = shouldShowProjector() && ServiceManager.getInstance().isMainScreenOn
+        Log.w("InstrumentProjector2", "Overlay preto ativo no display ${display.displayId}")
+        return true
+    }
+
+    private fun teardownClusterOverlay() {
+        val overlay = overlayView ?: return
+        overlayActive = false
+        try {
+            overlayWindowManager?.removeView(overlay)
+        } catch (t: Throwable) {
+            Log.w("InstrumentProjector2", "Overlay: removeView falhou", t)
+        }
+        overlayView = null
+        overlayWindowManager = null
+        overlayType = 0
+        mirrorTextureView?.let { view ->
+            (view.parent as? ViewGroup)?.removeView(view)
+            root.addView(view, mirrorLayoutParams())
+        }
+        alertsWebView?.let { view ->
+            (view.parent as? ViewGroup)?.removeView(view)
+            root.addView(
+                view,
+                FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.MATCH_PARENT,
+                    FrameLayout.LayoutParams.MATCH_PARENT
+                )
+            )
+        }
+        webContainer?.let { view ->
+            (view.parent as? ViewGroup)?.removeView(view)
+            root.addView(view, view.layoutParams)
+        }
+        root.isVisible = shouldShowProjector() && ServiceManager.getInstance().isMainScreenOn
+        Log.w("InstrumentProjector2", "Overlay preto desativado")
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -228,7 +426,8 @@ class InstrumentProjector2(outerContext: Context, display: Display) : BaseProjec
         circularView.isVisible = false
         webContainer = circularView
         setupAcControlView(circularView)
-        Log.w("InstrumentProjector2", "onCreate — projector criado no display ${display.displayId}, shouldShow=${shouldShowProjector()}")
+        updateClusterOverlay()
+        Log.w("InstrumentProjector2", "onCreate — projector criado no display ${display.displayId}, shouldShow=${shouldShowProjector()}, overlay=$overlayActive")
 
         ServiceManager.getInstance().addDataChangedListener { key, value ->
             ensureUi {
@@ -451,8 +650,10 @@ class InstrumentProjector2(outerContext: Context, display: Display) : BaseProjec
 
         }
 
-        root.isVisible = shouldShowProjector() && ServiceManager.getInstance().isMainScreenOn
-        Log.w("InstrumentProjector2", "onCreate — root.isVisible=${root.isVisible} (shouldShow=${shouldShowProjector()}, mainScreenOn=${ServiceManager.getInstance().isMainScreenOn})")
+        val projectorActive = shouldShowProjector() && ServiceManager.getInstance().isMainScreenOn
+        root.isVisible = projectorActive && !overlayActive
+        overlayView?.isVisible = projectorActive && overlayActive
+        Log.w("InstrumentProjector2", "onCreate — root.isVisible=${root.isVisible} overlay=$overlayActive (shouldShow=${shouldShowProjector()}, mainScreenOn=${ServiceManager.getInstance().isMainScreenOn})")
         diagnosticsHandler.postDelayed(healthLogRunnable, 30_000L)
     }
 
@@ -567,14 +768,20 @@ class InstrumentProjector2(outerContext: Context, display: Display) : BaseProjec
             SharedPreferencesKeys.ENABLE_CLUSTER_ALERTS.key,
             false
         )
-        root.addView(web)
+        (overlayView ?: root).addView(
+            web,
+            FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
+            )
+        )
         alertsWebView = web
         Log.w("InstrumentProjector2", "Alertas: WebView criado no display ${display.displayId}")
     }
 
     private fun recreateAlertsWebView() {
         val old = alertsWebView ?: return
-        root.removeView(old)
+        (old.parent as? ViewGroup)?.removeView(old)
         old.destroy()
         alertsWebView = null
         alertsLoaded.clear()
@@ -710,17 +917,20 @@ class InstrumentProjector2(outerContext: Context, display: Display) : BaseProjec
 
     override fun carMainScreenOff() {
         ensureUi {
-            Log.w("InstrumentProjector2", "carMainScreenOff — escondendo root (motor desligado?)")
-            root.isVisible = false;
+            Log.w("InstrumentProjector2", "carMainScreenOff — escondendo root/overlay (motor desligado?)")
+            root.isVisible = false
+            overlayView?.isVisible = false
             ClusterMirrorManager.setScreenOn(false)
         }
     }
 
     override fun carMainScreenOn() {
         ensureUi {
-            Log.w("InstrumentProjector2", "carMainScreenOn — mostrando root (motor ligado)")
-            root.isVisible = shouldShowProjector()
-            ClusterMirrorManager.setScreenOn(shouldShowProjector())
+            val active = shouldShowProjector()
+            Log.w("InstrumentProjector2", "carMainScreenOn — mostrando root/overlay (motor ligado)")
+            root.isVisible = active && !overlayActive
+            overlayView?.isVisible = active && overlayActive
+            ClusterMirrorManager.setScreenOn(active)
         }
     }
 

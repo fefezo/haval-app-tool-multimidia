@@ -34,7 +34,8 @@
 | Feature | Tipo | Descrição |
 |---------|------|-----------|
 | Habilitar menu customizado no cluster | Toggle | Exibe um menu customizado no cluster controlado pelas teclas de navegação do volante (UP/DOWN/ENTER/BACK) |
-| Espelhar navegação no cluster | Toggle + captura | Captura a tela principal (CarPlay/Waze) via `MediaProjection`. Com os alertas ligados, o mapa fica no retângulo central (1060×596) e os instrumentos nativos continuam visíveis; sem alertas, ocupa a tela toda. Requer autorizar a captura a cada boot. Pode ser ligado/desligado pela ação do volante. |
+| Espelhar navegação no cluster | Toggle + captura | Captura a tela principal (CarPlay/Waze) via `MediaProjection`. Com a camada de sobreposição ativa, o mapa ocupa a tela toda e o cluster nativo fica escondido; com “Nenhum”, o mapa segue o layout central/alerts. Requer autorizar a captura a cada boot. Pode ser ligado/desligado pela ação do volante. |
+| Camada de sobreposição do cluster | Dropdown | Testa qual camada cobre o cluster nativo: **Nenhum**, **Janela do app** (`TYPE_APPLICATION_OVERLAY`), **Janela de sistema** (`TYPE_SYSTEM_ALERT`) ou **Activity no cluster** (full-screen no Display 1 via Shizuku). A permissão de sobreposição é concedida via Shizuku. O modo Activity, nesta versão, mostra só o mapa. |
 | Alertas do carro no cluster | Toggle + teste | Desenha 32 testemunhos em 5 zonas ao redor do mapa central: luzes/setas no topo esquerdo, ADAS no topo centro, status no topo direito, críticos na coluna esquerda e sistemas na direita. Os estados vêm de `car.ipk_light.*` e `car.basic.*`. O botão “Testar todos por 3 s” acende todos para validar as posições. Testemunhos sem sinal no HEV ficam apagados. |
 
 No widget de A/C do cluster, os controles que mudam com as teclas UP/DOWN do volante

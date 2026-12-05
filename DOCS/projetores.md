@@ -349,6 +349,33 @@ nativo está ativo.
 > com o CarPlay em outro app (música, por exemplo), o cluster espelha esse app.
 > Para o Waze nativo (APK Android na central), o mesmo espelhamento funciona.
 
+## Sobreposição do cluster (níveis testáveis)
+
+**Arquivos:** `models/ClusterOverlayMode.kt`, `ClusterOverlayActivity.kt`,
+`projectors/InstrumentProjector2.kt`, `MainActivity.kt` (aba Telas)
+
+O cluster nativo do HEV pode desenhar por cima (ou no buraco do card) do
+espelhamento. Para descobrir qual camada a central aceita, a aba Telas expõe
+`CLUSTER_OVERLAY_MODE` com quatro opções:
+
+| Modo | O que faz |
+|------|-----------|
+| `none` | Não cria camada; o cluster nativo fica visível (comportamento antigo). |
+| `app` | Janela preta `TYPE_APPLICATION_OVERLAY` no Display 1, com mirror, A/C e alertas dentro. |
+| `system` | A mesma janela, mas como `TYPE_SYSTEM_ALERT`; testa outra camada do WindowManager. |
+| `activity` | `am start --display 1` de uma Activity full-screen preta; nesta versão só o mapa (sem A/C/alertas). |
+
+- A permissão `SYSTEM_ALERT_WINDOW` é concedida via Shizuku
+  (`appops set <pkg> SYSTEM_ALERT_WINDOW allow`) antes de criar a janela.
+- O `InstrumentProjector2` move o `TextureView` do mirror, o WebView de
+  alertas e o círculo do A/C para a janela de sobreposição; ao desligar, devolve
+  tudo para a `Presentation`.
+- A Activity é iniciada por `am start --display <displayId> -n
+  <pkg>/.ClusterOverlayActivity`; ela se encerra sozinha quando o modo deixa de
+  ser `activity` ou o espelhamento é desligado.
+- Se o `addView`/`am start` falhar, o app mantém o comportamento anterior e
+  registra a razão em `InstrumentProjector2`.
+
 ## Alertas do carro no cluster
 
 **Arquivos:** `managers/ClusterAlertsManager.kt`,

@@ -42,6 +42,7 @@ enum class SharedPreferencesKeys(val key: String, val description: String) {
     ENABLE_INSTRUMENT_CUSTOM_MEDIA_INTEGRATION("enableInstrumentCustomMediaIntegration", "Habilitar integração personalizada de mídia no painel de instrumentos"),
     ENABLE_CLUSTER_MIRROR("enableClusterMirror", "Espelhar a tela principal (CarPlay/Waze) no painel de instrumentos"),
     ENABLE_CLUSTER_ALERTS("enableClusterAlerts", "Mostrar os alertas do carro ao redor do mapa no painel de instrumentos"),
+    CLUSTER_OVERLAY_MODE("clusterOverlayMode", "Camada que cobre o cluster nativo ao espelhar"),
     ENABLE_CUSTOM_MENU("enableCustomMenu", "Exibe um menu customizado no cluster controlado pelas teclas do volante"),
     INSTRUMENT_REVISION_KM("instrumentRevisionKm", "Quilometragem para aviso de revisão no painel de instrumentos"),
     INSTRUMENT_REVISION_NEXT_DATE("instrumentRevisionNextDate", "Data da próxima revisão no painel de instrumentos"),
