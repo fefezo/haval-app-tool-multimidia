@@ -16,17 +16,23 @@ const iconFont = "data:image/svg+xml;base64," + btoa('<svg xmlns="http://www.w3.
 
 const iconCycle = "data:image/svg+xml;base64," + btoa('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect x="10" y="40" width="44" height="16" rx="8" fill="none" stroke="#9ca3af" stroke-width="4"/><path fill="none" stroke="#9ca3af" stroke-width="5" stroke-linecap="round" stroke-linejoin="round" d="M16 46C12 38 12 28 17 20c5-8 13-12 21-11 8 1 14 7 15 15"/><path fill="none" stroke="#9ca3af" stroke-width="5" stroke-linecap="round" stroke-linejoin="round" d="M42 5l10 8-10 8"/></svg>');
 
+const iconRestart = "data:image/svg+xml;base64," + btoa('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><path d="M32 9v23" fill="none" stroke="#9ca3af" stroke-width="6" stroke-linecap="round"/><path d="M21 17a21 21 0 1 0 22 0" fill="none" stroke="#9ca3af" stroke-width="6" stroke-linecap="round"/></svg>');
+
+const iconMedia = "data:image/svg+xml;base64," + btoa('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><path d="M26 47V17l24-6v30" fill="none" stroke="#9ca3af" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/><circle cx="19" cy="49" r="8" fill="none" stroke="#9ca3af" stroke-width="5"/><circle cx="43" cy="43" r="8" fill="none" stroke="#9ca3af" stroke-width="5"/></svg>');
+
 export const menuItems = [
     {id: 'option_1', label: 'ESP',         stateKey: 'espStatus',   iconSrc: iconESP},
     {id: 'option_2', label: '',            stateKey: 'evMode',      iconSrc: iconEV},
     {id: 'option_3', label: 'Modo',        stateKey: 'drivingMode', iconSrc: iconMode},
     {id: 'option_4', label: 'Menu A/C',                             iconSrc: iconAC},
+    {id: 'option_12', label: 'Mídia',                               iconSrc: iconMedia},
     {id: 'option_5', label: 'Modo',        stateKey: 'steerMode',   iconSrc: iconSteer},
     {id: 'option_6', label: 'Regeneração',                          iconSrc: iconRegen},
     {id: 'option_7', label: 'Gráficos',                             iconSrc: iconProfiles},
     {id: 'option_8', label: 'Secagem',        stateKey: 'dry',      iconSrc: iconDry},
     {id: 'option_9', label: 'Fonte',          stateKey: 'font',     iconSrc: iconFont},
     {id: 'option_10', label: 'Circulação',    stateKey: 'recycle',  iconSrc: iconCycle},
+    {id: 'option_11', label: 'Reiniciar',     stateKey: 'restart',  iconSrc: iconRestart},
 ];
 
 export function createMainMenu() {
@@ -62,6 +68,26 @@ export function createMainMenu() {
         var stateValue = getState(itemData.stateKey);
         var statusClass = String(stateValue).toLowerCase();
         var statusText = stateValue;
+        if (itemData.stateKey === 'restart') {
+            // "" (parado) | "confirm" (pede 2º ENTER) | "sending" | "error"
+            var RESTART_STATUS = {
+                confirm: ['Confirmar?', 'drying'],
+                sending: ['Enviando…', 'on'],
+                error: ['Falhou', 'sport'],
+            };
+            var entry = RESTART_STATUS[stateValue];
+            if (!entry) {
+                return itemData.label;
+            }
+            return [
+                itemData.label,
+                ' ',
+                span({
+                    className: `menu-label-status ${entry[1]}`,
+                    children: [entry[0]]
+                })
+            ];
+        }
         if (itemData.stateKey === 'dry') {
             statusText = formatDryStatus(stateValue);
             statusClass = stateValue > 0 ? 'drying' : 'off';

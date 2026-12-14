@@ -161,7 +161,8 @@ O JS expõe 4 funções globais em `window`:
 |-----------|-------------|-----------|
 | `window.control(key, value)` | Kotlin: mudanças de dados | Atualiza estado reativo (fan, temp, power, etc.) |
 | `window.focus(item)` | Kotlin: navegação | Muda foco no menu ou na tela do A/C |
-| `window.showScreen(name)` | Kotlin: mudança de tela | Troca entre telas (main_menu, aircon, regen, graph) |
+| `window.showScreen(name)` | Kotlin: mudança de tela | Troca entre telas (main_menu, aircon, regen, graph, media) |
+| `window.media(json)` | Kotlin: snapshot de mídia | Atualiza título, artista, álbum, playlist, capa e estado play/pause |
 | `window.cleanup()` | Kotlin: limpeza | Limpa componente atual |
 
 ### Dados enviados ao JS

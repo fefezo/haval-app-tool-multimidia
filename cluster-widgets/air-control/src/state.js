@@ -80,8 +80,19 @@ var stateManager = new StateManager({
     maxauto: 0,
     dry: 0,
     font: 'Khand',
+    restart: '',
     outside_temp: '-',
     inside_temp: '-',
+
+    // Media screen states (CarPlay)
+    mediaStatus: '',
+    mediaTitle: '',
+    mediaArtist: '',
+    mediaAlbum: '',
+    mediaPlaylist: '',
+    mediaArt: '',
+    mediaPlaying: false,
+    mediaFocus: 'playpause',
 
     // Regen screen states
     regenMode: 'Normal',

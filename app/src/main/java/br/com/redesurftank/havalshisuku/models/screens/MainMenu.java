@@ -1,5 +1,8 @@
 package br.com.redesurftank.havalshisuku.models.screens;
 
+import android.os.Handler;
+import android.os.Looper;
+
 import java.util.Arrays;
 import java.util.List;
 import java.util.stream.IntStream;
@@ -9,6 +12,7 @@ import br.com.redesurftank.havalshisuku.models.CarConstants;
 import br.com.redesurftank.havalshisuku.models.MainUiManager;
 import br.com.redesurftank.havalshisuku.models.ServiceManagerEventType;
 import br.com.redesurftank.havalshisuku.models.SharedPreferencesKeys;
+import br.com.redesurftank.havalshisuku.utils.HeadUnitRestarter;
 
 public class MainMenu implements Screen {
     private ServiceManager serviceManager;
@@ -106,6 +110,9 @@ public class MainMenu implements Screen {
             Screen graphScreen = new GraphicsScreen();
             graphScreen.setReturnScreen(this);
             graphScreen.initialize();
+            Screen mediaScreen = new MediaScreen();
+            mediaScreen.setReturnScreen(this);
+            mediaScreen.initialize();
 
             // Define menu structure and options available
             menuItems = Arrays.asList(
@@ -127,6 +134,10 @@ public class MainMenu implements Screen {
                     new MenuItem(
                             MenuItem.MENU_ID_AC_CONTROL,
                             new MenuAction.NavigateTo(acControlScreen)
+                    ),
+                    new MenuItem(
+                            MenuItem.MENU_ID_MEDIA,
+                            new MenuAction.NavigateTo(mediaScreen)
                     ),
                     new MenuItem(
                             MenuItem.MENU_ID_STEER_MODE,
@@ -152,6 +163,10 @@ public class MainMenu implements Screen {
                     new MenuItem(
                             MenuItem.MENU_ID_CIRCULATION,
                             new MenuAction.ToggleCycleMode()
+                    ),
+                    new MenuItem(
+                            MenuItem.MENU_ID_RESTART,
+                            new MenuAction.RestartHeadUnit()
                     )
             );
         }
@@ -185,9 +200,19 @@ public class MainMenu implements Screen {
         this.previousScreen = previousScreen;
     }
 
+    /** Desarma um "Reiniciar" pendente; navegar para outro item sempre cancela. */
+    private void cancelPendingRestart() {
+        for (MenuItem item : menuItems) {
+            if (item.getAction() instanceof MenuAction.RestartHeadUnit) {
+                ((MenuAction.RestartHeadUnit) item.getAction()).cancel();
+            }
+        }
+    }
+
     public void processKey(Key key) {
         switch (key) {
             case UP: // Up
+                cancelPendingRestart();
                 currentMenuItemIndex--;
                 if (currentMenuItemIndex < 0) {
                     currentMenuItemIndex = menuItems.size() - 1;
@@ -198,6 +223,7 @@ public class MainMenu implements Screen {
                 break;
 
             case DOWN: // Down
+                cancelPendingRestart();
                 currentMenuItemIndex++;
                 currentMenuItemIndex = currentMenuItemIndex % menuItems.size();
                 serviceManager.dispatchServiceManagerEvent(ServiceManagerEventType.MENU_ITEM_NAVIGATION, menuItems.get(currentMenuItemIndex).getId());
@@ -216,6 +242,8 @@ public class MainMenu implements Screen {
                     ((MenuAction.CycleFont) action).cycleNext();
                 } else if (action instanceof MenuAction.ToggleCycleMode) {
                     ((MenuAction.ToggleCycleMode) action).toggle();
+                } else if (action instanceof MenuAction.RestartHeadUnit) {
+                    ((MenuAction.RestartHeadUnit) action).trigger();
                 }
                 break;
         }
@@ -275,6 +303,74 @@ public class MainMenu implements Screen {
             }
         }
 
+        /**
+         * Reinicia a central sem tocar na tela. Como o ENTER também navega pelas
+         * opções, o primeiro ENTER arma o item ("Confirmar?") e um segundo ENTER
+         * em até 5 s dispara o reboot — evita reiniciar o carro por engano.
+         * Mudar de item (UP/DOWN) desarma.
+         */
+        class RestartHeadUnit implements MenuAction {
+            private static final long CONFIRM_WINDOW_MS = 5000;
+            private final Handler handler = new Handler(Looper.getMainLooper());
+            // processKey pode vir da thread do binder do input service.
+            private volatile boolean armed;
+            private volatile boolean triggered;
+            private final Runnable disarm = new Runnable() {
+                @Override
+                public void run() {
+                    if (armed) {
+                        armed = false;
+                        setStatus("");
+                    }
+                }
+            };
+
+            public void trigger() {
+                if (triggered) return;
+                if (!armed) {
+                    armed = true;
+                    setStatus("confirm");
+                    handler.removeCallbacks(disarm);
+                    handler.postDelayed(disarm, CONFIRM_WINDOW_MS);
+                    return;
+                }
+                armed = false;
+                triggered = true;
+                handler.removeCallbacks(disarm);
+                setStatus("sending");
+                Thread thread = new Thread(new Runnable() {
+                    @Override
+                    public void run() {
+                        String error = HeadUnitRestarter.INSTANCE.restart();
+                        if (error != null) {
+                            // Volta a poder tentar; a central segue ligada.
+                            handler.post(new Runnable() {
+                                @Override
+                                public void run() {
+                                    triggered = false;
+                                    setStatus("error");
+                                }
+                            });
+                        }
+                    }
+                }, "cluster-restart");
+                thread.start();
+            }
+
+            public void cancel() {
+                if (armed) {
+                    armed = false;
+                    handler.removeCallbacks(disarm);
+                    setStatus("");
+                }
+            }
+
+            private void setStatus(String status) {
+                ServiceManager.getInstance().dispatchServiceManagerEvent(
+                        ServiceManagerEventType.RESTART_STATUS_CHANGED, status);
+            }
+        }
+
         class ToggleCycleMode implements MenuAction {
             public void toggle() {
                 ServiceManager serviceManager = ServiceManager.getInstance();
@@ -317,12 +413,14 @@ public class MainMenu implements Screen {
         public static final String MENU_ID_EVMODE = "option_2";
         public static final String MENU_ID_DRIVING_MODE = "option_3";
         public static final String MENU_ID_AC_CONTROL = "option_4";
+        public static final String MENU_ID_MEDIA = "option_12";
         public static final String MENU_ID_STEER_MODE = "option_5";
         public static final String MENU_ID_REGENERATION_MODE = "option_6";
         public static final String MENU_ID_STATS = "option_7";
         public static final String MENU_ID_DRYING = "option_8";
         public static final String MENU_ID_FONT = "option_9";
         public static final String MENU_ID_CIRCULATION = "option_10";
+        public static final String MENU_ID_RESTART = "option_11";
         private final String id;
         private final MenuAction action;
 

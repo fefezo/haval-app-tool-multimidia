@@ -165,6 +165,9 @@ Enum de eventos internos (não relacionados a propriedades do veículo):
 | `MENU_ITEM_NAVIGATION` | Navegação no menu do cluster | `String menuItemId` |
 | `GRAPH_SCREEN_NAVIGATION` | Navegação nos gráficos | `String graphName` |
 | `MAX_AUTO_AC_STATUS_CHANGED` | Estado do Max AC mudou | `int status` (0=off) |
+| `RESTART_STATUS_CHANGED` | Estado do item “Reiniciar” do menu do cluster | `String status` (`""`, `confirm`, `sending`, `error`) |
+| `MEDIA_STATUS_CHANGED` | Metadados/estado da mídia atual | `CarMediaManager.Snapshot` (status, título, artista, álbum, playlist, capa base64, tocando) |
+| `MEDIA_FOCUS_CHANGED` | Botão focado na tela de mídia | `String focus` (`previous`, `playpause`, `next`) |
 
 ## Como Ler/Escrever Propriedades
 

@@ -160,9 +160,7 @@ import br.com.redesurftank.havalshisuku.ui.theme.HavalShisukuTheme
 import br.com.redesurftank.havalshisuku.utils.DiagnosticsCollector
 import br.com.redesurftank.havalshisuku.utils.FridaUtils
 import br.com.redesurftank.havalshisuku.utils.GistUploader
-import br.com.redesurftank.havalshisuku.utils.ShizukuUtils
-import br.com.redesurftank.havalshisuku.utils.TelnetClientWrapper
-import rikka.shizuku.Shizuku
+import br.com.redesurftank.havalshisuku.utils.HeadUnitRestarter
 import coil.compose.AsyncImage
 import coil.request.CachePolicy
 import coil.request.ImageRequest
@@ -3717,43 +3715,13 @@ private fun shareDiagnosticsFile(context: Context, file: File) {
 }
 
 /**
- * Reinicia a central (mesmo efeito do reset pelo botão físico). Roda o comando
- * 2s depois em background para o shell responder antes de a conexão cair —
- * se o reboot fosse síncrono, o telnet reportaria erro quando a central caísse.
- *
- * Caminho 1: telnet local (porta 23) — o shell da central é root (prompt ":/ #")
- * e o app tem acesso por ter UID ≤ 10999 (mesmo mecanismo que inicia o Shizuku).
- * Caminho 2 (fallback): Shizuku — o servidor também foi iniciado via telnet root.
+ * Reinicia a central (mesmo efeito do reset pelo botão físico). Bloqueia até
+ * ~6 s no telnet local — chamar fora da thread principal (o diálogo usa IO).
+ * O menu do cluster usa o mesmo [HeadUnitRestarter].
  *
  * @return null em caso de sucesso; senão, mensagem de erro amigável.
  */
-private fun restartHeadUnit(): String? {
-    // Caminho 1: telnet local (root).
-    try {
-        val telnet = TelnetClientWrapper()
-        telnet.connect("127.0.0.1", 23)
-        try {
-            telnet.executeCommand("(sleep 2; reboot) >/dev/null 2>&1 &")
-            Log.w(TAG, "Reboot da central enfileirado via telnet (127.0.0.1:23)")
-            return null
-        } finally {
-            telnet.disconnect()
-        }
-    } catch (e: Exception) {
-        Log.w(TAG, "Telnet indisponível para o reboot, tentando Shizuku", e)
-    }
-    // Caminho 2: Shizuku (servidor iniciado via telnet — também roda como root).
-    if (Shizuku.pingBinder()) {
-        ShizukuUtils.runCommandOnBackground(
-            arrayOf("sh", "-c", "sleep 2; reboot"),
-            null
-        )
-        Log.w(TAG, "Reboot da central enfileirado via Shizuku")
-        return null
-    }
-    return "Não consegui reiniciar: o telnet local não respondeu e o serviço Shizuku " +
-        "não está ativo. Use o botão físico de reset."
-}
+private fun restartHeadUnit(): String? = HeadUnitRestarter.restart()
 
 // --- v2.10: aba "Consumo" -------------------------------------------------------------
 //

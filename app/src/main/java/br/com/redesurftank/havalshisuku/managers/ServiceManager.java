@@ -551,6 +551,10 @@ public class ServiceManager {
             // Initialize MainUiManager and respective menu management controls
             MainUiManager.getInstance();
 
+            // v2.17: mídia do CarPlay no cluster. O acesso a notificações (exigido
+            // pelo MediaSessionManager) é habilitado via Shizuku quando necessário.
+            CarMediaManager.INSTANCE.start(context);
+
             context.bindService(clusterIntent, clusterServiceConnection, Context.BIND_AUTO_CREATE);
             Intent inputIntent = new Intent("com.beantechs.inputservice.service_init");
             inputIntent.setPackage("com.beantechs.inputservice");

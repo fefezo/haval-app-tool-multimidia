@@ -30,6 +30,7 @@ import androidx.core.graphics.drawable.toDrawable
 import androidx.core.view.isVisible
 import br.com.redesurftank.App
 import br.com.redesurftank.havalshisuku.R
+import br.com.redesurftank.havalshisuku.managers.CarMediaManager
 import br.com.redesurftank.havalshisuku.managers.ClusterAlertsManager
 import br.com.redesurftank.havalshisuku.managers.ClusterMirrorManager
 import br.com.redesurftank.havalshisuku.managers.ServiceManager
@@ -43,6 +44,7 @@ import br.com.redesurftank.havalshisuku.models.screens.MainMenu
 import br.com.redesurftank.havalshisuku.models.screens.RegenScreen
 import br.com.redesurftank.havalshisuku.models.screens.Screen
 import br.com.redesurftank.havalshisuku.utils.ShizukuUtils
+import org.json.JSONObject
 import kotlin.math.roundToInt
 
 class InstrumentProjector2(outerContext: Context, display: Display) : BaseProjector(outerContext, display) {
@@ -644,6 +646,32 @@ class InstrumentProjector2(outerContext: Context, display: Display) : BaseProjec
                         evaluateJsIfReady(webView, "control('font', '$font')")
                     }
 
+                    // "confirm" | "sending" | "error" | "" — rótulo do item Reiniciar
+                    ServiceManagerEventType.RESTART_STATUS_CHANGED -> {
+                        val status = args[0] as String
+                        evaluateJsIfReady(webView, "control('restart', '$status')")
+                    }
+
+                    // Snapshot da mídia do CarPlay (título/capa/playlist/estado).
+                    ServiceManagerEventType.MEDIA_STATUS_CHANGED -> {
+                        val snapshot = args[0] as CarMediaManager.Snapshot
+                        val json = JSONObject().apply {
+                            put("status", jsText(snapshot.status))
+                            put("title", jsText(snapshot.title))
+                            put("artist", jsText(snapshot.artist))
+                            put("album", jsText(snapshot.album))
+                            put("playlist", jsText(snapshot.playlist))
+                            put("art", snapshot.art ?: "")
+                            put("playing", snapshot.playing)
+                        }
+                        evaluateJsIfReady(webView, "media($json)")
+                    }
+
+                    ServiceManagerEventType.MEDIA_FOCUS_CHANGED -> {
+                        val focus = args[0] as String
+                        evaluateJsIfReady(webView, "focus('$focus')")
+                    }
+
                 }
             }
 
@@ -897,7 +925,18 @@ class InstrumentProjector2(outerContext: Context, display: Display) : BaseProjec
             .getString(SharedPreferencesKeys.LAST_CLUSTER_FONT.key, "Khand")
         evaluateJsIfReady(webView, "control('font', '$savedFont')")
 
+        // Mídia: o WebView acabou de carregar e o estado do JS está zerado —
+        // reenvia título/capa/playlist do snapshot atual.
+        CarMediaManager.publish(includeArt = true, force = true)
     }
+
+    /**
+     * JSONObject não escapa U+2028/U+2029, que o parser do WebView do Android 9
+     * ainda trata como quebra de linha dentro de string — um título com esses
+     * caracteres derrubaria o script inteiro.
+     */
+    private fun jsText(value: String?): String =
+        (value ?: "").replace(" ", " ").replace(" ", " ")
 
     private fun evaluateJsIfReady(webView: WebView?, js: String) {
         if (webView == null) return

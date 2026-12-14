@@ -3,6 +3,7 @@ import {createMainMenu} from './components/mainMenu.js';
 import {createAcControlScreen} from "./components/aircon/mainAcControl.js";
 import {createRegenScreen, updateProgressRings as updateProgressRingsRegen } from "./components/regen/regenControl.js";
 import {createGraphScreen } from "./components/graphs/graphs.js";
+import {createMediaScreen } from "./components/media/mediaControl.js";
 import { div } from './utils/createElement.js';
 
 if (process.env.NODE_ENV === 'development') {
@@ -38,6 +39,8 @@ function render() {
         currentComponent = createRegenScreen();
     } else if (screen === 'graph') {
         currentComponent = createGraphScreen();
+    } else if (screen === 'media') {
+        currentComponent = createMediaScreen();
     }
 
     if (currentComponent) {
@@ -67,7 +70,29 @@ window.focus = function(item) {
         setState('focusedMenuItem', item);
     } else if (screen === 'aircon') {
         setState('focusArea', item);
+    } else if (screen === 'media') {
+        setState('mediaFocus', item);
     }
+};
+
+// Snapshot da mídia do CarPlay enviado pelo Kotlin (objeto JS, já escapado).
+// As chaves curtas do JSON são mapeadas para o estado do widget.
+const MEDIA_KEYS = {
+    status: 'mediaStatus',
+    title: 'mediaTitle',
+    artist: 'mediaArtist',
+    album: 'mediaAlbum',
+    playlist: 'mediaPlaylist',
+    art: 'mediaArt',
+    playing: 'mediaPlaying',
+};
+
+window.media = function(data) {
+    if (!data || typeof data !== 'object') return;
+    Object.keys(data).forEach(function(key) {
+        const stateKey = MEDIA_KEYS[key];
+        if (stateKey) setState(stateKey, data[key]);
+    });
 };
 
 window.control = function(key, value) {
