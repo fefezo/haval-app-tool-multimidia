@@ -75,6 +75,21 @@ object CarMediaManager {
         bindBestController(sessions.orEmpty())
     }
 
+    /**
+     * No carro, o sistema removeu nosso componente de
+     * `enabled_notification_listeners` minutos depois do boot. O watchdog
+     * reafirma a concessão e relê as sessões a cada 30 s; também destrava o
+     * limite de retries quando o usuário abre a tela Mídia.
+     */
+    private val accessWatchdog = object : Runnable {
+        override fun run() {
+            if (!started) return
+            accessRetryCount = 0
+            registerSessionListener()
+            handler.postDelayed(this, 30_000L)
+        }
+    }
+
     /** Idempotente: chamado no boot do ServiceManager e a cada re-inicialização. */
     fun start(context: Context) {
         if (started) {
@@ -91,6 +106,7 @@ object CarMediaManager {
         }
         started = true
         Log.w(TAG, "Iniciando leitura de mídia do cluster")
+        handler.postDelayed(accessWatchdog, 30_000L)
 
         // A habilitação do listener pode bloquear (settings/Shizuku) — nunca no main.
         // No boot a central pode ainda não aceitar a escrita; tenta de novo com backoff.
@@ -116,6 +132,9 @@ object CarMediaManager {
     /** Tenta (re)ler as sessões — usado ao abrir a tela e quando o listener conecta. */
     fun refresh() {
         if (!started) return
+        // Ao abrir a tela, recomeça o orçamento de retries: o sistema pode ter
+        // removido o componente do setting desde a última tentativa.
+        accessRetryCount = 0
         handler.post { registerSessionListener() }
     }
 
