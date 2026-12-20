@@ -48,6 +48,8 @@ object CarMediaManager {
     private var listenerRegistered = false
     private var started = false
     private var lastSnapshot: Snapshot? = null
+    private var grantRetryInFlight = false
+    private var accessRetryCount = 0
 
     private var lastArtKey: String? = null
     private var lastArt: String? = null
@@ -91,12 +93,22 @@ object CarMediaManager {
         Log.w(TAG, "Iniciando leitura de mídia do cluster")
 
         // A habilitação do listener pode bloquear (settings/Shizuku) — nunca no main.
+        // No boot a central pode ainda não aceitar a escrita; tenta de novo com backoff.
         Thread({
-            val enabled = ensureNotificationAccess(ctx)
-            if (!enabled) {
-                statusOverride = "no_access"
-                Log.e(TAG, "Sem acesso a notificações; a tela de mídia ficará indisponível")
+            var enabled = ensureNotificationAccess(ctx)
+            var waitMs = 10_000L
+            var attempt = 0
+            while (!enabled && attempt < 3) {
+                Thread.sleep(waitMs)
+                attempt++
+                enabled = ensureNotificationAccess(ctx)
+                waitMs = (waitMs * 2).coerceAtMost(60_000L)
             }
+            if (!enabled) {
+                Log.e(TAG, "Ainda sem acesso a notificações após as tentativas de boot")
+            }
+            // Mesmo se a nossa leitura do setting falhar, tenta falar com o
+            // MediaSessionManager: pode estar concedido de fato.
             handler.post { registerSessionListener() }
         }, "car-media-init").start()
     }
@@ -107,28 +119,54 @@ object CarMediaManager {
         handler.post { registerSessionListener() }
     }
 
+    /**
+     * Tenta falar com o MediaSessionManager ANTES de confiar na nossa leitura de
+     * `enabled_notification_listeners`. Em algumas centrais a leitura do setting
+     * falha ou usa outro formato, mas o acesso está concedido — nesse caso a
+     * checagem antiga marcava "no_access" sem nunca tentar.
+     */
     private fun registerSessionListener() {
         val manager = sessionManager ?: return
         val component = listenerComponent ?: return
-        if (!isNotificationAccessEnabled()) {
-            if (statusOverride == null) {
-                statusOverride = "no_access"
-                publish(force = true)
-            }
-            return
-        }
-        statusOverride = null
+        val context = appContext ?: return
         try {
             if (!listenerRegistered) {
                 manager.addOnActiveSessionsChangedListener(sessionsListener, component, handler)
                 listenerRegistered = true
             }
-            bindBestController(manager.getActiveSessions(component))
+            val sessions = manager.getActiveSessions(component)
+            statusOverride = null
+            accessRetryCount = 0
+            Log.w(TAG, "Acesso às sessões de mídia OK. enabled_notification_listeners=${readEnabledListenersDirect(context).take(300)}")
+            bindBestController(sessions)
+        } catch (t: SecurityException) {
+            Log.w(TAG, "MediaSessionManager sem acesso. enabled_notification_listeners=${readEnabledListenersDirect(context).take(300)}", t)
+            statusOverride = "no_access"
+            publish(force = true)
+            scheduleAccessRetry()
         } catch (t: Throwable) {
             Log.e(TAG, "Falha ao ler as sessões de mídia", t)
             statusOverride = "no_access"
             publish(force = true)
+            scheduleAccessRetry()
         }
+    }
+
+    /** Reforça o acesso em background e, se conseguiu, relê as sessões. */
+    private fun scheduleAccessRetry() {
+        if (grantRetryInFlight || accessRetryCount >= 4) return
+        val context = appContext ?: return
+        grantRetryInFlight = true
+        Thread({
+            val ok = ensureNotificationAccess(context)
+            handler.post {
+                grantRetryInFlight = false
+                if (ok) {
+                    accessRetryCount++
+                    registerSessionListener()
+                }
+            }
+        }, "car-media-grant").start()
     }
 
     private fun bindBestController(sessions: List<MediaController>) {
@@ -311,9 +349,9 @@ object CarMediaManager {
         val component = listenerComponent ?: return false
         if (isNotificationAccessEnabled()) return true
 
-        Log.w(TAG, "Acesso a notificações desligado — habilitando listener de mídia")
         val flat = component.flattenToString()
         val current = readEnabledListeners(context)
+        Log.w(TAG, "Acesso a notificações desligado — habilitando. listener=$flat atual=${current.take(300)}")
         val newValue = when {
             current.isBlank() || current == "null" -> flat
             current.split(':').contains(flat) -> current
@@ -339,7 +377,14 @@ object CarMediaManager {
             }
         }
 
-        val enabled = isNotificationAccessEnabled()
+        // O Settings provider pode propagar com atraso; confere por até ~1s.
+        var enabled = isNotificationAccessEnabled()
+        var checks = 0
+        while (!enabled && checks < 6) {
+            Thread.sleep(150)
+            checks++
+            enabled = isNotificationAccessEnabled()
+        }
         if (enabled) {
             try {
                 NotificationListenerService.requestRebind(component)
@@ -347,7 +392,7 @@ object CarMediaManager {
                 Log.w(TAG, "requestRebind falhou", t)
             }
         }
-        Log.w(TAG, "Acesso a notificações habilitado=$enabled")
+        Log.w(TAG, "Acesso a notificações habilitado=$enabled (checks=$checks, atual=${readEnabledListeners(context).take(300)})")
         return enabled
     }
 
@@ -359,6 +404,15 @@ object CarMediaManager {
             parsed != null &&
                 parsed.packageName == component.packageName &&
                 parsed.className == component.className
+        }
+    }
+
+    /** Leitura direta, sem Shizuku — segura em qualquer thread (só para logs). */
+    private fun readEnabledListenersDirect(context: Context): String {
+        return try {
+            Settings.Secure.getString(context.contentResolver, ENABLED_LISTENERS) ?: ""
+        } catch (t: Throwable) {
+            ""
         }
     }
 

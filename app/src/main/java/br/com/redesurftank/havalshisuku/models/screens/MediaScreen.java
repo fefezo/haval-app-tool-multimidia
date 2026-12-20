@@ -81,6 +81,9 @@ public class MediaScreen implements Screen {
         this.serviceManager = ServiceManager.getInstance();
         serviceManager.dispatchServiceManagerEvent(ServiceManagerEventType.UPDATE_SCREEN, this);
         dispatchFocus();
+        // Ao abrir a tela, tenta de novo: acesso a notificações pode ter sido
+        // concedido tarde, ou o listener pode ter caído desde o boot.
+        CarMediaManager.INSTANCE.refresh();
         // Reenvia o snapshot com capa: o widget pode ter sido recriado e o estado
         // do JS ter sido perdido (WebView recriado / troca de tela).
         CarMediaManager.INSTANCE.publish(true, true);
