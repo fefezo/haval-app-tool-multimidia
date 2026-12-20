@@ -50,9 +50,9 @@ android {
         // NÃO mudar o versionCode: é 99 em todas as releases desde a v2.0, e é
         // isso que faz o rollback ser uma reinstalação de mesmo versionCode,
         // que o Android aceita sem `-d`.
-        // v2.18: retry do acesso a notificações e leitura direta das sessões de
-        // mídia (corrige "acesso a notificações desligado" no cluster).
-        versionName = "2.18"
+        // v2.19: listener de mídia exportado/directBootAware para o sistema
+        // conseguir vinculá-lo, mais watchdog da concessão no Android 9.
+        versionName = "2.19"
 
         buildConfigField("String", "BUILD_DATE", "\"$buildDate\"")
         buildConfigField("String", "BUILD_COMMIT", "\"$buildCommit\"")
