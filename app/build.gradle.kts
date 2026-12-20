@@ -50,9 +50,9 @@ android {
         // NÃO mudar o versionCode: é 99 em todas as releases desde a v2.0, e é
         // isso que faz o rollback ser uma reinstalação de mesmo versionCode,
         // que o Android aceita sem `-d`.
-        // v2.17: controles de mídia do CarPlay no cluster e reinício da central
-        // pelo menu do cluster.
-        versionName = "2.17"
+        // v2.18: retry do acesso a notificações e leitura direta das sessões de
+        // mídia (corrige "acesso a notificações desligado" no cluster).
+        versionName = "2.18"
 
         buildConfigField("String", "BUILD_DATE", "\"$buildDate\"")
         buildConfigField("String", "BUILD_COMMIT", "\"$buildCommit\"")
