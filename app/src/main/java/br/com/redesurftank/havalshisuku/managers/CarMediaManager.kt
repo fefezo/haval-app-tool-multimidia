@@ -50,6 +50,7 @@ object CarMediaManager {
     private var lastSnapshot: Snapshot? = null
     private var grantRetryInFlight = false
     private var accessRetryCount = 0
+    private var rootMode = false
 
     private var lastArtKey: String? = null
     private var lastArt: String? = null
@@ -90,6 +91,29 @@ object CarMediaManager {
         }
     }
 
+    /**
+     * Quando o backend é root, não há callback confiável de mudança de faixa em
+     * todas as sessões; relê a metadata a cada 5 s. Também refaz o getSessions
+     * se a sessão atual morreu.
+     */
+    private val rootPoll = object : Runnable {
+        override fun run() {
+            if (!started) return
+            if (rootMode) {
+                val context = appContext
+                val current = controller
+                if (context != null) {
+                    if (current == null || current.playbackState == null) {
+                        tryRootBackend(context)
+                    } else {
+                        publish()
+                    }
+                }
+            }
+            handler.postDelayed(this, 5_000L)
+        }
+    }
+
     /** Idempotente: chamado no boot do ServiceManager e a cada re-inicialização. */
     fun start(context: Context) {
         if (started) {
@@ -107,6 +131,7 @@ object CarMediaManager {
         started = true
         Log.w(TAG, "Iniciando leitura de mídia do cluster")
         handler.postDelayed(accessWatchdog, 30_000L)
+        handler.postDelayed(rootPoll, 5_000L)
 
         // A habilitação do listener pode bloquear (settings/Shizuku) — nunca no main.
         // No boot a central pode ainda não aceitar a escrita; tenta de novo com backoff.
@@ -156,19 +181,42 @@ object CarMediaManager {
             val sessions = manager.getActiveSessions(component)
             statusOverride = null
             accessRetryCount = 0
+            rootMode = false
             Log.w(TAG, "Acesso às sessões de mídia OK. enabled_notification_listeners=${readEnabledListenersDirect(context).take(300)}")
             bindBestController(sessions)
         } catch (t: SecurityException) {
             Log.w(TAG, "MediaSessionManager sem acesso. enabled_notification_listeners=${readEnabledListenersDirect(context).take(300)}", t)
+            // A central não vincula NotificationListenerService; tenta via root.
+            if (tryRootBackend(context)) return
             statusOverride = "no_access"
             publish(force = true)
             scheduleAccessRetry()
         } catch (t: Throwable) {
             Log.e(TAG, "Falha ao ler as sessões de mídia", t)
+            if (tryRootBackend(context)) return
             statusOverride = "no_access"
             publish(force = true)
             scheduleAccessRetry()
         }
+    }
+
+    /**
+     * Backend alternativo (Android 9 GWM): obtém os controllers via Shizuku/root.
+     * @return true se o media_session respondeu (mesmo que não haja sessão).
+     */
+    private fun tryRootBackend(context: Context): Boolean {
+        val controllers = RootMediaSessionBridge.getControllers(context) ?: return false
+        statusOverride = null
+        accessRetryCount = 0
+        rootMode = true
+        if (controllers.isEmpty()) {
+            Log.w(TAG, "Root: acesso ok, nenhuma sessão ativa")
+            bindController(null)
+            return true
+        }
+        Log.w(TAG, "Usando MediaSession via root: ${controllers.size} sessão(ões)")
+        bindBestController(controllers)
+        return true
     }
 
     /** Reforça o acesso em background e, se conseguiu, relê as sessões. */
