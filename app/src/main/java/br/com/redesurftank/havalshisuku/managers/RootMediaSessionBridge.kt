@@ -103,14 +103,18 @@ object RootMediaSessionBridge {
 
     private fun controllerFor(context: Context, binder: IBinder): MediaController? {
         return try {
-            val iface = Class.forName("android.media.session.ISessionController")
-            val stub = Class.forName("android.media.session.ISessionController\$Stub")
-            val asInterface = stub.getMethod("asInterface", IBinder::class.java)
-            val controllerBinder = asInterface.invoke(null, binder)
-            val tokenClass = Class.forName("android.media.session.MediaSession\$Token")
-            val token = tokenClass.getConstructor(iface).newInstance(controllerBinder)
-            @Suppress("UNCHECKED_CAST")
-            MediaController(context, token as MediaSession.Token)
+            // O Android 9 bloqueia a reflexão em ISessionController.Stub.asInterface
+            // (NoSuchMethodException). O Token.CREATOR é público e faz a conversão
+            // dentro do framework, então usamos o próprio parcelable do Token.
+            val parcel = Parcel.obtain()
+            try {
+                parcel.writeStrongBinder(binder)
+                parcel.setDataPosition(0)
+                val token = MediaSession.Token.CREATOR.createFromParcel(parcel)
+                MediaController(context, token)
+            } finally {
+                parcel.recycle()
+            }
         } catch (t: Throwable) {
             Log.e(TAG, "Não consegui montar o MediaController da sessão", t)
             null
