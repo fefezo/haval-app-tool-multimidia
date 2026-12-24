@@ -50,9 +50,9 @@ android {
         // NÃO mudar o versionCode: é 99 em todas as releases desde a v2.0, e é
         // isso que faz o rollback ser uma reinstalação de mesmo versionCode,
         // que o Android aceita sem `-d`.
-        // v2.20: backend root (Shizuku) para as sessões de mídia, já que a
-        // central não vincula NotificationListenerService de terceiros.
-        versionName = "2.20"
+        // v2.21: monta o MediaSession.Token pelo Parcel público (o Android 9
+        // bloqueia a reflexão em ISessionController.Stub.asInterface).
+        versionName = "2.21"
 
         buildConfigField("String", "BUILD_DATE", "\"$buildDate\"")
         buildConfigField("String", "BUILD_COMMIT", "\"$buildCommit\"")
