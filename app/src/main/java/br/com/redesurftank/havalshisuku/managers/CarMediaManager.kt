@@ -16,7 +16,12 @@ import android.util.Base64
 import android.util.Log
 import br.com.redesurftank.havalshisuku.models.ServiceManagerEventType
 import br.com.redesurftank.havalshisuku.services.CarMediaListenerService
+import br.com.redesurftank.havalshisuku.services.CarPlayNowPlayingMonitor
+import br.com.redesurftank.havalshisuku.services.CarPlayNowPlayingUpdate
 import br.com.redesurftank.havalshisuku.utils.ShizukuUtils
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import java.io.ByteArrayOutputStream
 
 /**
@@ -51,6 +56,16 @@ object CarMediaManager {
     private var grantRetryInFlight = false
     private var accessRetryCount = 0
     private var rootMode = false
+
+    // Fonte real do CarPlay neste head unit: o serviço do próprio app com.ts.carplay.
+    // (O MediaSession/MediaCenter não expõem a metadata do CarPlay para terceiros.)
+    private var carPlayMonitor: CarPlayNowPlayingMonitor? = null
+    @Suppress("unused")
+    private var carPlayScope: CoroutineScope? = null
+    private var carPlayActive = false
+    private var carPlayPlaying = false
+    private var lastCarPlaySnapshot: Snapshot? = null
+    private var lastCarPlayLogKey: String? = null
 
     private var lastArtKey: String? = null
     private var lastArt: String? = null
@@ -123,6 +138,17 @@ object CarMediaManager {
         val ctx = context.applicationContext
         appContext = ctx
         listenerComponent = ComponentName(ctx, CarMediaListenerService::class.java)
+
+        // Fonte do CarPlay: serviço do com.ts.carplay (não depende de MediaSession).
+        if (carPlayMonitor == null) {
+            val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+            carPlayScope = scope
+            carPlayMonitor = CarPlayNowPlayingMonitor(ctx, scope) { update ->
+                handleCarPlayUpdate(update)
+            }.also { it.start() }
+            Log.w(TAG, "Monitor do CarPlay (com.ts.carplay) iniciado")
+        }
+
         sessionManager = ctx.getSystemService(Context.MEDIA_SESSION_SERVICE) as? MediaSessionManager
         if (sessionManager == null) {
             Log.e(TAG, "MediaSessionManager indisponível neste sistema")
@@ -302,11 +328,59 @@ object CarMediaManager {
     /** Envia o snapshot atual ao widget do cluster. */
     fun publish(includeArt: Boolean = false, force: Boolean = false) {
         if (!started) return
-        val snapshot = buildSnapshot(includeArt)
+        if (carPlayActive) {
+            lastCarPlaySnapshot?.let { dispatchSnapshot(it, force) }
+            return
+        }
+        dispatchSnapshot(buildSnapshot(includeArt), force)
+    }
+
+    private fun dispatchSnapshot(snapshot: Snapshot, force: Boolean) {
         if (!force && snapshot == lastSnapshot) return
         lastSnapshot = snapshot
         ServiceManager.getInstance()
             .dispatchServiceManagerEvent(ServiceManagerEventType.MEDIA_STATUS_CHANGED, snapshot)
+    }
+
+    /**
+     * Atualização do CarPlay vinda do [CarPlayNowPlayingMonitor]. Ela tem
+     * prioridade sobre o MediaSession: o CarPlay deste head unit não publica
+     * uma sessão de mídia acessível, então a metadata vem do com.ts.carplay.
+     */
+    private fun handleCarPlayUpdate(update: CarPlayNowPlayingUpdate) {
+        if (update.clear) {
+            carPlayActive = false
+            carPlayPlaying = false
+            lastCarPlaySnapshot = null
+            Log.w(TAG, "CarPlay: now playing limpo")
+            dispatchSnapshot(
+                Snapshot("no_session", null, null, null, null, null, false),
+                force = true
+            )
+            return
+        }
+        carPlayActive = true
+        carPlayPlaying = update.isPlaying
+        val snapshot = Snapshot(
+            status = null,
+            title = update.title?.takeIf { it.isNotBlank() },
+            artist = update.artist?.takeIf { it.isNotBlank() },
+            album = null,
+            playlist = null,
+            art = update.artwork?.let { encodeArt(it) },
+            playing = update.isPlaying
+        )
+        lastCarPlaySnapshot = snapshot
+        val logKey = "${snapshot.title}|${snapshot.artist}|${snapshot.art != null}|${snapshot.playing}"
+        if (logKey != lastCarPlayLogKey) {
+            lastCarPlayLogKey = logKey
+            Log.w(
+                TAG,
+                "CarPlay update: title=${snapshot.title} artist=${snapshot.artist} " +
+                    "art=${snapshot.art != null} playing=${snapshot.playing}"
+            )
+        }
+        dispatchSnapshot(snapshot, force = false)
     }
 
     private fun buildSnapshot(includeArt: Boolean): Snapshot {
@@ -333,6 +407,14 @@ object CarMediaManager {
         val bitmap = metadata?.getBitmap(MediaMetadata.METADATA_KEY_ART)
             ?: metadata?.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
             ?: metadata?.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON)
+
+        // Sessão vazia (ex.: a sessão residual do com.android.bluetooth sem
+        // metadata nem estado): não mostrar "Sem título".
+        if (title == null && artist == null && bitmap == null &&
+            player.playbackState == null
+        ) {
+            return Snapshot("no_session", null, null, null, null, null, false)
+        }
 
         // A capa só é recomprimida quando a faixa/arte muda; play/pause reusa o base64.
         val artKey = listOf(
@@ -382,6 +464,10 @@ object CarMediaManager {
     }
 
     fun togglePlayPause() {
+        if (carPlayActive) {
+            val monitor = carPlayMonitor
+            if (monitor != null && monitor.playPause(carPlayPlaying)) return
+        }
         val player = controller ?: return
         try {
             if (player.playbackState?.state == PlaybackState.STATE_PLAYING) {
@@ -395,6 +481,10 @@ object CarMediaManager {
     }
 
     fun next() {
+        if (carPlayActive) {
+            val monitor = carPlayMonitor
+            if (monitor != null && monitor.next()) return
+        }
         try {
             controller?.transportControls?.skipToNext()
         } catch (t: Throwable) {
@@ -403,6 +493,10 @@ object CarMediaManager {
     }
 
     fun previous() {
+        if (carPlayActive) {
+            val monitor = carPlayMonitor
+            if (monitor != null && monitor.previous()) return
+        }
         try {
             controller?.transportControls?.skipToPrevious()
         } catch (t: Throwable) {
