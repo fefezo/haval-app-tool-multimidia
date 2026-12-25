@@ -50,9 +50,9 @@ android {
         // NÃO mudar o versionCode: é 99 em todas as releases desde a v2.0, e é
         // isso que faz o rollback ser uma reinstalação de mesmo versionCode,
         // que o Android aceita sem `-d`.
-        // v2.21: monta o MediaSession.Token pelo Parcel público (o Android 9
-        // bloqueia a reflexão em ISessionController.Stub.asInterface).
-        versionName = "2.21"
+        // v2.22: mídia do CarPlay direto do CarPlayService (com.ts.carplay),
+        // com título/artista/capa e HID para play/pause/next/previous.
+        versionName = "2.22"
 
         buildConfigField("String", "BUILD_DATE", "\"$buildDate\"")
         buildConfigField("String", "BUILD_COMMIT", "\"$buildCommit\"")
